@@ -1,0 +1,12 @@
+# Normalise line endings: the host is Windows, but scripts and configs run in Linux containers.
+* text=auto eol=lf
+
+*.bat  text eol=crlf
+*.cmd  text eol=crlf
+*.ps1  text eol=crlf
+
+*.png    binary
+*.jpg    binary
+*.ico    binary
+*.parquet binary
+*.joblib binary

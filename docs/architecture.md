@@ -93,6 +93,37 @@ bus → detector → alerter → notifier.
 `backend/` ships **one image** with several entry points (`api`, `ingest-writer`,
 `detector`, `alerter`) to keep builds and dependency sets simple.
 
+### API and live feed
+
+*(implemented in Phase 2: `backend/src/netsight_backend/api/`, `frontend/`)*
+
+| Endpoint (under `/api/v1`) | Purpose |
+|---|---|
+| `POST /auth/login`, `/auth/refresh`, `/auth/logout`, `/auth/password`, `GET /auth/me` | Sessions (ADR-0012) |
+| `GET /devices` | Inventory with live status (`up` / `down` / `stale`), latest CPU, memory, RTT, loss, interfaces up, open anomalies; search, status filter |
+| `GET /devices/{name}` | Detail with interfaces and their latest traffic |
+| `GET /devices/{name}/metrics` | Up to 20 metrics over `[start, end)`, columnar (`t[]`, `v[]`, `min[]`, `max[]`); resolution `auto` picks raw (≤ 6 h), 5-minute (≤ 7 d) or hourly buckets |
+| `GET /anomalies`, `/alerts`, `/syslog` | Filters (device, severity, state, source, time overlap, text) |
+| `GET/POST/PATCH /users` | Administration (admin role) |
+| `WS /ws/live` | Live metric batches per subscribed device |
+| `GET /healthz`, `/readyz`, `/metrics/` | Liveness, readiness (database + bus), Prometheus |
+
+- **Pagination:** keyset cursors (opaque base64 of the last row's sort key), never
+  `OFFSET`, so pages stay consistent while new rows arrive.
+- **Status:** a device is `stale` when its last `snmp_up` sample is older than
+  `NETSIGHT_STALE_AFTER_S` (120 s), `down` when that sample is 0, `up` otherwise; the
+  latest values come from one lateral query bounded to the last 10 minutes.
+- **Live feed:** each API process runs one `LiveHub` that reads `metrics.v1` with
+  `MessageBus.tail` (no consumer group, so every replica sees every message) only while
+  at least one client is connected, decodes each batch once and fans it out to the
+  subscribed clients. Each client has a bounded queue (1,000 messages) that drops the
+  oldest message when full, so a slow browser never slows the others. Push latency and
+  drops are exported as Prometheus metrics.
+- **Contract:** the frontend's TypeScript types are generated from the API's OpenAPI
+  schema (`make api-types`); CI fails if the committed types drift from the API.
+- **Serving:** nginx serves the built dashboard and proxies `/api` (REST and WebSocket)
+  on the same origin, so the refresh cookie stays first-party and no CORS is needed.
+
 ## 4. Message bus
 
 Producers and consumers only see this interface (in the shared package
@@ -134,12 +165,17 @@ class MessageBus(Protocol):
   `orderby ts DESC`); raw retention 30 days.
 - Real-time continuous aggregates `samples_5m` (from raw) and `samples_1h` (hierarchical,
   from `samples_5m`) with avg/min/max/sum/count; retention 180 days and 2 years. Their
-  refresh window starts 8 days back so a backfill is materialised too. The API will pick
+  refresh window starts 8 days back so a backfill is materialised too. The API picks
   the resolution from the requested range (≤ 6 h raw, ≤ 7 d 5-minute, otherwise 1-hour).
 - `syslog_events` hypertable (ts, received_at, device, agent, source IP, facility,
   severity, app, message), 7-day chunks, compressed after 7 days, 30 days retention.
-- Relational tables: `devices`, `interfaces`, `series` (Phase 1); `users`, `anomalies`,
-  `alert_rules`, `alerts`, `notifications` come with Phases 2–4.
+- Relational tables: `devices`, `interfaces`, `series` (Phase 1); `users` (argon2id
+  hashes, `admin` / `viewer` roles, `token_version` for revocation), `anomalies` (one row
+  per event: device, interface, metric, kind, severity, score, start/end, `source` =
+  `detector` or `ground_truth`, unique `(source, external_id)`) and `alerts` (Phase 2
+  schema, filled from Phase 4); `alert_rules` and `notifications` come with Phase 4.
+- A `NOLOGIN` role `netsight_reader` has `SELECT` on the data tables but not on `users`;
+  `netsight-migrate` creates a login role in it for Grafana (read-only dashboards).
 - Migrations with Alembic (async engine); Timescale-specific DDL (hypertables, policies,
   aggregates) as explicit SQL inside migrations. `netsight-migrate` waits for the
   database and upgrades to head; it runs as a one-shot compose service.
@@ -257,6 +293,7 @@ SQLAlchemy), so the code shared by agent, simulator, backend and ml lives there.
 | [0009](adr/0009-email-via-smtp-everywhere.md) | Email through SMTP everywhere (Mailpit locally, SES SMTP interface in AWS) | accepted |
 | [0010](adr/0010-echarts-for-time-series.md) | ECharts for time-series charts (large series, zoom) | accepted |
 | [0011](adr/0011-defer-parquet-archival.md) | S3/Parquet archival deferred to Phase 5 | accepted |
+| [0012](adr/0012-jwt-access-and-refresh-tokens.md) | Short-lived JWT access tokens in memory, refresh token in an HttpOnly cookie | accepted |
 
 Tooling defaults: Python 3.12 (`requires-python = ">=3.12,<3.13"`), uv, ruff (lint +
 format), mypy `--strict` (pydantic and SQLAlchemy 2 typing), pytest + pytest-asyncio +

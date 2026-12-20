@@ -1,0 +1,110 @@
+{
+  "environment": {
+    "date": "2026-12-20T05:07:43+00:00",
+    "commit": "c44e95c",
+    "host_os": "Windows-11-10.0.26300-SP0",
+    "host_cpu": "Intel64 Family 6 Model 154 Stepping 3, GenuineIntel",
+    "host_logical_cpus": 16,
+    "docker": "16 CPUs, 8183283712 bytes RAM"
+  },
+  "parameters": {
+    "base_url": "http://127.0.0.1:8000",
+    "user": "admin",
+    "requests": 200,
+    "warmup": 10,
+    "live_s": 60.0,
+    "output": "docs/benchmarks/api-latest.json"
+  },
+  "rest": [
+    {
+      "name": "GET /devices (all)",
+      "requests": 200,
+      "p50_ms": 12.11,
+      "p95_ms": 16.93,
+      "p99_ms": 18.06,
+      "max_ms": 20.12,
+      "resolution": null,
+      "points": null
+    },
+    {
+      "name": "GET /devices/{name}",
+      "requests": 200,
+      "p50_ms": 12.81,
+      "p95_ms": 14.87,
+      "p99_ms": 16.05,
+      "max_ms": 20.24,
+      "resolution": null,
+      "points": null
+    },
+    {
+      "name": "GET /anomalies (200)",
+      "requests": 200,
+      "p50_ms": 15.06,
+      "p95_ms": 18.58,
+      "p99_ms": 56.44,
+      "max_ms": 83.52,
+      "resolution": null,
+      "points": null
+    },
+    {
+      "name": "GET metrics 1h",
+      "requests": 200,
+      "p50_ms": 24.3,
+      "p95_ms": 30.64,
+      "p99_ms": 63.83,
+      "max_ms": 66.55,
+      "resolution": "raw",
+      "points": 2692
+    },
+    {
+      "name": "GET metrics 6h",
+      "requests": 200,
+      "p50_ms": 38.5,
+      "p95_ms": 58.89,
+      "p99_ms": 89.95,
+      "max_ms": 102.37,
+      "resolution": "raw",
+      "points": 5809
+    },
+    {
+      "name": "GET metrics 24h",
+      "requests": 200,
+      "p50_ms": 28.39,
+      "p95_ms": 40.22,
+      "p99_ms": 69.11,
+      "max_ms": 71.35,
+      "resolution": "5m",
+      "points": 2890
+    },
+    {
+      "name": "GET metrics 7d",
+      "requests": 200,
+      "p50_ms": 45.58,
+      "p95_ms": 60.0,
+      "p99_ms": 94.4,
+      "max_ms": 129.88,
+      "resolution": "5m",
+      "points": 5900
+    },
+    {
+      "name": "GET metrics 30d",
+      "requests": 200,
+      "p50_ms": 18.71,
+      "p95_ms": 26.42,
+      "p99_ms": 34.19,
+      "max_ms": 40.67,
+      "resolution": "1h",
+      "points": 500
+    }
+  ],
+  "live": {
+    "window_s": 60.0,
+    "messages": 100,
+    "devices": 10,
+    "client_p50_ms": 2.1,
+    "client_p95_ms": 4.4,
+    "client_max_ms": 4.7,
+    "server_p50_ms": 2.5,
+    "server_p95_ms": 4.75
+  }
+}

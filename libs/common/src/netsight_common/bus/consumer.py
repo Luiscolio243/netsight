@@ -92,7 +92,14 @@ class StreamConsumer:
         self._log = log.bind(topic=topic, group=group, consumer=consumer)
 
     async def run(self, stop: asyncio.Event) -> None:
-        await self._bus.ensure_group(self._topic, self._group)
+        while not stop.is_set():  # the broker may still be starting
+            try:
+                await self._bus.ensure_group(self._topic, self._group)
+                break
+            except BusError as exc:
+                self._log.warning("bus_unavailable", error=str(exc))
+                await self._sleep_backoff(stop)
+        self._backoff = self._opts.retry_backoff_s
         self._log.info("consumer_started")
         last_claim = 0.0
         while not stop.is_set():

@@ -4,6 +4,7 @@ import asyncio
 from collections.abc import Sequence
 
 from netsight_common.bus import ConsumerOptions, Delivery, InMemoryBus, Rejected, StreamConsumer
+from netsight_common.bus.base import BusError
 from netsight_common.schemas import DeadLetter, decode
 
 FAST = ConsumerOptions(
@@ -114,3 +115,36 @@ async def test_run_loop_consumes_until_stopped() -> None:
 
     assert [p for call in handler.calls for p in call] == [b"1", b"2", b"3"]
     assert bus.pending_count("t", "g") == 0
+
+
+class StartingBus(InMemoryBus):
+    """Refuses the first calls, like a broker that is still starting."""
+
+    def __init__(self, failures: int) -> None:
+        super().__init__()
+        self.failures = failures
+
+    async def ensure_group(self, topic: str, group: str) -> None:
+        if self.failures > 0:
+            self.failures -= 1
+            raise BusError("connection refused")
+        await super().ensure_group(topic, group)
+
+
+async def test_run_waits_for_the_broker() -> None:
+    bus = StartingBus(failures=2)
+    handler = Recorder()
+    await bus.publish("t", b"m")
+    consumer = StreamConsumer(
+        bus, topic="t", group="g", consumer="c1", handler=handler, options=FAST
+    )
+    stop = asyncio.Event()
+    task = asyncio.create_task(consumer.run(stop))
+    for _ in range(100):
+        if handler.calls:
+            break
+        await asyncio.sleep(0.01)
+    stop.set()
+    await asyncio.wait_for(task, timeout=2)
+    assert bus.failures == 0
+    assert handler.calls == [[b"m"]]

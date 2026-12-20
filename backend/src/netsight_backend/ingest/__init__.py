@@ -1,0 +1,1 @@
+"""Write path into TimescaleDB."""

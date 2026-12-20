@@ -1,4 +1,8 @@
-"""``netsight-migrate``: wait for the database, then upgrade the schema to the latest revision."""
+"""``netsight-migrate``: wait for the database, upgrade the schema, then run the bootstrap.
+
+The bootstrap (first admin account, read-only login role) is idempotent and only does
+something when its passwords are configured; see :mod:`netsight_backend.db.bootstrap`.
+"""
 
 from __future__ import annotations
 
@@ -14,7 +18,8 @@ import structlog
 from alembic import command
 from alembic.config import Config
 
-from netsight_backend.settings import DatabaseSettings
+from netsight_backend.db.bootstrap import bootstrap
+from netsight_backend.settings import BootstrapSettings, DatabaseSettings
 from netsight_common.logs import configure_logging
 
 log = structlog.stdlib.get_logger(__name__)
@@ -54,11 +59,14 @@ def upgrade(settings: DatabaseSettings, revision: str = "head") -> None:
 def main(argv: Sequence[str] | None = None) -> None:
     parser = argparse.ArgumentParser(prog="netsight-migrate", description=__doc__)
     parser.add_argument("revision", nargs="?", default="head")
+    parser.add_argument("--no-bootstrap", action="store_true", help="only upgrade the schema")
     args = parser.parse_args(argv)
-    settings = DatabaseSettings()
+    settings = BootstrapSettings()
     configure_logging("migrate")
     try:
         upgrade(settings, args.revision)
+        if not args.no_bootstrap and args.revision == "head":
+            asyncio.run(bootstrap(settings))
     except Exception:
         log.exception("migration_failed")
         sys.exit(1)

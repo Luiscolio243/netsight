@@ -123,6 +123,24 @@ async def backfill(
     return published
 
 
+def _write_marker(marker: Path, published: int) -> None:
+    marker.parent.mkdir(parents=True, exist_ok=True)
+    marker.write_text(f"{time.time():.0f} {published}\n", encoding="utf-8")
+
+
+async def backfill_once(
+    settings: SimSettings, bus: MessageBus, *, days: float, step_s: float, marker: Path | None
+) -> int:
+    """Backfill unless ``marker`` exists, so restarts do not overlap history with live data."""
+    if marker is not None and await asyncio.to_thread(marker.exists):
+        log.info("backfill_skipped", marker=str(marker))
+        return 0
+    published = await backfill(settings, bus, days=days, step_s=step_s)
+    if marker is not None:
+        await asyncio.to_thread(_write_marker, marker, published)
+    return published
+
+
 # --------------------------------------------------------------------------- load
 async def load(
     bus: MessageBus,
@@ -228,6 +246,12 @@ def _parser() -> argparse.ArgumentParser:
     bf = sub.add_parser("backfill", help="publish past history to the bus")
     bf.add_argument("--days", type=float, default=2.0)
     bf.add_argument("--step-s", type=float, default=60.0)
+    bf.add_argument(
+        "--marker",
+        type=Path,
+        default=None,
+        help="skip if this file exists; create it after a successful backfill",
+    )
 
     ld = sub.add_parser("load", help="publish synthetic batches at a fixed rate")
     ld.add_argument("--devices", type=int, default=100)
@@ -269,7 +293,9 @@ def main(argv: Sequence[str] | None = None) -> None:
         bus = create_bus(settings.bus_url)
         try:
             if command == "backfill":
-                await backfill(settings, bus, days=args.days, step_s=args.step_s)
+                await backfill_once(
+                    settings, bus, days=args.days, step_s=args.step_s, marker=args.marker
+                )
             else:
                 result = await load(
                     bus,

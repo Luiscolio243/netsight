@@ -146,3 +146,19 @@ async def test_collector_receives_over_udp(free_udp_port: int) -> None:
     assert {e.device for e in events} == {"core-rtr-01"}
     assert {e.source_ip for e in events} == {"127.0.0.1"}
     assert collector.flush() == 0
+
+
+async def test_sender_waits_for_an_unresolvable_target() -> None:
+    sender = SyslogSender("host.invalid", 5514)
+    await sender.start()
+    try:
+        assert not sender.resolved
+        sender.send(hostname="r1", severity=3, mnemonic="X", text="dropped", rfc5424=True)
+        stop = asyncio.Event()
+        task = asyncio.create_task(sender.run(stop, retry_s=0.01))
+        await asyncio.sleep(0.05)
+        stop.set()
+        await task
+        assert not sender.resolved
+    finally:
+        sender.close()

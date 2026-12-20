@@ -12,7 +12,7 @@ from fastapi.testclient import TestClient
 from netsight_collectors.agent.config import parse_config
 from netsight_collectors.agent.main import Agent
 from netsight_collectors.simulator.api import create_app
-from netsight_collectors.simulator.cli import agent_config, backfill, load
+from netsight_collectors.simulator.cli import agent_config, backfill, backfill_once, load
 from netsight_collectors.simulator.config import SimSettings
 from netsight_collectors.simulator.faults import DAY_S, FaultManager, UnknownDeviceError
 from netsight_collectors.simulator.runtime import Simulator, fleet_for
@@ -101,6 +101,17 @@ async def test_backfill_publishes_history_consistent_with_schedule(tmp_path: Pat
     assert {b.device for b in batches} == {s.name for s in fleet_for(settings)}
     assert all(b.source == "sim" for b in batches)
     assert batches[0].ts.timestamp() < batches[-1].ts.timestamp() < T0
+
+
+async def test_backfill_runs_once_per_marker(tmp_path: Path) -> None:
+    settings = _settings(tmp_path)
+    bus = InMemoryBus(maxlen=1_000_000)
+    marker = tmp_path / "state" / "backfill.done"
+    first = await backfill_once(settings, bus, days=0.01, step_s=60.0, marker=marker)
+    assert first > 0
+    assert marker.exists()
+    assert await backfill_once(settings, bus, days=0.01, step_s=60.0, marker=marker) == 0
+    assert len(bus.messages(Topic.METRICS)) == first
 
 
 async def test_load_publishes_at_the_requested_rate() -> None:

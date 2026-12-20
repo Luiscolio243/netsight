@@ -158,9 +158,12 @@ class Simulator:
         TICKS.inc()
 
     async def run(self, stop: asyncio.Event) -> None:
-        while not stop.is_set():
-            self.tick()
-            await sleep_or_stop(stop, self.settings.tick_s)
+        async with asyncio.TaskGroup() as tasks:
+            if self._syslog is not None:
+                tasks.create_task(self._syslog.run(stop))
+            while not stop.is_set():
+                self.tick()
+                await sleep_or_stop(stop, self.settings.tick_s)
 
     def close(self) -> None:
         for device in self.devices:

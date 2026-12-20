@@ -4,12 +4,17 @@ from __future__ import annotations
 
 import asyncio
 import random
+import socket
 from collections.abc import Callable
 from datetime import datetime
 
+import structlog
 from prometheus_client import Counter
 
+from netsight_common.runtime import sleep_or_stop
 from netsight_common.timeutil import utcnow
+
+log = structlog.stdlib.get_logger(__name__)
 
 ECHO_PACKETS = Counter("netsight_sim_echo_packets_total", "UDP echo requests", ["result"])
 SYSLOG_SENT = Counter("netsight_sim_syslog_sent_total", "Syslog messages sent")
@@ -63,15 +68,42 @@ class SyslogSender:
     LOCAL7 = 23
 
     def __init__(self, host: str, port: int) -> None:
-        self._target = (host, port)
+        self._host = host
+        self._port = port
+        self._addr: tuple[str, int] | None = None
         self._transport: asyncio.DatagramTransport | None = None
+
+    @property
+    def resolved(self) -> bool:
+        return self._addr is not None
 
     async def start(self) -> None:
         loop = asyncio.get_running_loop()
         transport, _ = await loop.create_datagram_endpoint(
-            asyncio.DatagramProtocol, remote_addr=self._target
+            asyncio.DatagramProtocol, family=socket.AF_INET, local_addr=("0.0.0.0", 0)
         )
         self._transport = transport
+        await self.resolve()
+
+    async def resolve(self) -> None:
+        """(Re)resolve the receiver; it may not exist yet, or may change address."""
+        loop = asyncio.get_running_loop()
+        try:
+            infos = await loop.getaddrinfo(
+                self._host, self._port, family=socket.AF_INET, type=socket.SOCK_DGRAM
+            )
+        except OSError as exc:
+            if self._addr is None:
+                log.info("syslog_target_unresolved", host=self._host, error=str(exc))
+            return
+        host, port = infos[0][4][:2]
+        self._addr = (str(host), int(port))
+
+    async def run(
+        self, stop: asyncio.Event, *, every_s: float = 30.0, retry_s: float = 2.0
+    ) -> None:
+        while not await sleep_or_stop(stop, every_s if self.resolved else retry_s):
+            await self.resolve()
 
     def send(
         self,
@@ -83,7 +115,7 @@ class SyslogSender:
         rfc5424: bool,
         now: datetime | None = None,
     ) -> None:
-        if self._transport is None:
+        if self._transport is None or self._addr is None:
             return
         ts = now or utcnow()
         if rfc5424:
@@ -103,7 +135,7 @@ class SyslogSender:
                 hostname=hostname,
                 message=f"%{mnemonic}: {text}",
             )
-        self._transport.sendto(payload)
+        self._transport.sendto(payload, self._addr)
         SYSLOG_SENT.inc()
 
     def close(self) -> None:

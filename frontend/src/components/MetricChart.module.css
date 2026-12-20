@@ -1,0 +1,40 @@
+.noData {
+  height: 200px;
+  display: grid;
+  place-items: center;
+}
+
+.stats {
+  width: 100%;
+  margin-top: 8px;
+  border-collapse: collapse;
+  font-size: 12px;
+}
+
+.stats th,
+.stats td {
+  padding: 3px 6px;
+  font-weight: 400;
+  text-align: left;
+}
+
+.stats thead th {
+  color: var(--text-secondary);
+}
+
+.stats :global(.num) {
+  text-align: right;
+}
+
+.stats tbody th {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.key {
+  display: inline-block;
+  width: 14px;
+  height: 2px;
+  border-radius: 1px;
+}

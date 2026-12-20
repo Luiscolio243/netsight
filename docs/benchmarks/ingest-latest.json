@@ -1,0 +1,111 @@
+{
+  "environment": {
+    "date": "2026-12-20T04:01:30+00:00",
+    "commit": "e594813",
+    "host_os": "Windows-11-10.0.26300-SP0",
+    "host_cpu": "Intel64 Family 6 Model 154 Stepping 3, GenuineIntel",
+    "host_logical_cpus": 16,
+    "docker": "16 CPUs, 8183283712 bytes RAM"
+  },
+  "parameters": {
+    "redis_url": "redis://127.0.0.1:6380/0",
+    "writer_metrics": "http://127.0.0.1:9103/metrics",
+    "rates": [
+      60000,
+      250000,
+      500000,
+      1000000,
+      1500000,
+      2000000
+    ],
+    "step_s": 60.0,
+    "warmup_s": 5.0,
+    "interval_s": 1.0,
+    "drain_timeout_s": 180.0,
+    "max_p95_s": 2.0,
+    "seed": 7,
+    "keep_data": false
+  },
+  "steps": [
+    {
+      "offered_per_min": 60480,
+      "devices": 24,
+      "window_s": 60.0,
+      "written_per_min": 62277,
+      "p50_s": 0.0308,
+      "p95_s": 0.0484,
+      "p99_s": 0.0833,
+      "backlog_messages": 0,
+      "late_rounds": 0,
+      "sustained": true,
+      "note": "ok"
+    },
+    {
+      "offered_per_min": 249480,
+      "devices": 99,
+      "window_s": 60.0,
+      "written_per_min": 251415,
+      "p50_s": 0.1148,
+      "p95_s": 0.1475,
+      "p99_s": 0.1692,
+      "backlog_messages": 0,
+      "late_rounds": 0,
+      "sustained": true,
+      "note": "ok"
+    },
+    {
+      "offered_per_min": 498960,
+      "devices": 198,
+      "window_s": 60.0,
+      "written_per_min": 501133,
+      "p50_s": 0.2335,
+      "p95_s": 0.3276,
+      "p99_s": 0.4655,
+      "backlog_messages": 0,
+      "late_rounds": 0,
+      "sustained": true,
+      "note": "ok"
+    },
+    {
+      "offered_per_min": 1000440,
+      "devices": 397,
+      "window_s": 59.9,
+      "written_per_min": 1003750,
+      "p50_s": 0.4066,
+      "p95_s": 0.6179,
+      "p99_s": 0.7236,
+      "backlog_messages": 0,
+      "late_rounds": 0,
+      "sustained": true,
+      "note": "ok"
+    },
+    {
+      "offered_per_min": 1499400,
+      "devices": 595,
+      "window_s": 59.7,
+      "written_per_min": 1507840,
+      "p50_s": 0.5843,
+      "p95_s": 0.7427,
+      "p99_s": 0.9144,
+      "backlog_messages": 0,
+      "late_rounds": 0,
+      "sustained": true,
+      "note": "ok"
+    },
+    {
+      "offered_per_min": 2000880,
+      "devices": 794,
+      "window_s": 59.7,
+      "written_per_min": 1897647,
+      "p50_s": 6.188,
+      "p95_s": 9.6188,
+      "p99_s": 9.9238,
+      "backlog_messages": 5216,
+      "late_rounds": 0,
+      "sustained": false,
+      "note": "writer behind, backlog growing, p95 too high"
+    }
+  ],
+  "max_sustained_samples_per_min": 1507840,
+  "p95_at_max_sustained_s": 0.7427
+}

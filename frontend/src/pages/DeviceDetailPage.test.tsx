@@ -11,7 +11,7 @@ vi.mock("../components/EChart", () => ({
 
 const chart = (name: string) => screen.findByRole("region", { name });
 
-/** The "Latest" cell of a series in a chart's stats table. */
+/** The "Último" (latest) cell of a series in a chart's stats table. */
 function latest(region: HTMLElement, series: string) {
   const row = within(region).getByRole("rowheader", { name: series }).closest("tr");
   if (row === null) throw new Error(`no row for ${series}`);
@@ -24,20 +24,20 @@ describe("device detail", () => {
     expect(await screen.findByRole("heading", { name: "core-rtr-01" })).toBeInTheDocument();
     expect(screen.getByText("1 d 1 h")).toBeInTheDocument(); // uptime
 
-    const traffic = await chart("Traffic · Te0/0/1");
+    const traffic = await chart("Tráfico · Te0/0/1");
     expect(
-      await within(traffic).findByRole("img", { name: "Traffic · Te0/0/1 chart" }),
+      await within(traffic).findByRole("img", { name: "Gráfica de Tráfico · Te0/0/1" }),
     ).toBeVisible();
-    expect(latest(traffic, "In")).toBe("1.2 Gbit/s");
+    expect(latest(traffic, "Entrada")).toBe("1.2 Gbit/s");
     // The link-down anomaly is on if_oper_up: shaded on link status, not on traffic.
-    expect(within(traffic).queryByText(/shaded/)).toBeNull();
-    const link = await chart("Link status · Te0/0/1");
-    expect(within(link).getByText("1 anomaly shaded")).toBeInTheDocument();
+    expect(within(traffic).queryByText(/sombreada/)).toBeNull();
+    const link = await chart("Estado del enlace · Te0/0/1");
+    expect(within(link).getByText("1 anomalía sombreada")).toBeInTheDocument();
 
-    const loss = await chart("Packet loss");
-    expect(within(loss).getByText("No data in this period.")).toBeInTheDocument();
+    const loss = await chart("Pérdida de paquetes");
+    expect(within(loss).getByText("Sin datos en este periodo.")).toBeInTheDocument();
 
-    expect(screen.getByText("Link down on Te0/0/1")).toBeInTheDocument();
+    expect(screen.getByText("Caída de enlace en Te0/0/1")).toBeInTheDocument();
     expect(screen.getByText("Interface Te0/0/2 changed state to down")).toBeInTheDocument();
     expect(screen.getByText("error")).toBeInTheDocument();
     const interfaces = within(screen.getByRole("region", { name: "Interfaces" }));
@@ -60,16 +60,20 @@ describe("device detail", () => {
     );
     renderApp("/devices/core-rtr-01?range=7d");
     const user = userEvent.setup();
-    expect(await screen.findByText("5m buckets, refreshes every 5 min")).toBeInTheDocument();
+    expect(
+      await screen.findByText("Promedios de 5 min · se actualiza cada 5 min"),
+    ).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "7d" })).toHaveAttribute("aria-pressed", "true");
-    expect(screen.getByRole("region", { name: "Link availability · Te0/0/1" })).toBeVisible();
+    expect(
+      screen.getByRole("region", { name: "Disponibilidad del enlace · Te0/0/1" }),
+    ).toBeVisible();
 
-    await user.selectOptions(screen.getByRole("combobox", { name: "Interface" }), "Te0/0/2");
-    expect(await screen.findByRole("region", { name: "Traffic · Te0/0/2" })).toBeInTheDocument();
+    await user.selectOptions(screen.getByRole("combobox", { name: "Interfaz" }), "Te0/0/2");
+    expect(await screen.findByRole("region", { name: "Tráfico · Te0/0/2" })).toBeInTheDocument();
     expect(seen).toContain("Te0/0/2");
 
     await user.click(screen.getByRole("button", { name: "1h" }));
-    expect(await screen.findByRole("status")).toHaveTextContent(/Connecting|Live/);
+    expect(await screen.findByRole("status")).toHaveTextContent(/Conectando|En vivo/);
   });
 
   it("appends live samples from the WebSocket", async () => {
@@ -93,21 +97,28 @@ describe("device detail", () => {
       }),
     );
     renderApp("/devices/core-rtr-01?range=1h");
-    const cpu = await chart("CPU and memory");
+    const cpu = await chart("CPU y memoria");
     await expect.poll(() => latest(cpu, "CPU")).toBe("64.5 %");
-    expect(screen.getByRole("status")).toHaveTextContent("Live");
+    expect(screen.getByRole("status")).toHaveTextContent("En vivo");
   });
 
   it("reports an unknown device", async () => {
     renderApp("/devices/nope");
-    expect(await screen.findByRole("alert")).toHaveTextContent('Device "nope" not found.');
-    expect(screen.getByRole("link", { name: "Back to devices" })).toHaveAttribute("href", "/");
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      'No se encontró el dispositivo "nope".',
+    );
+    expect(screen.getByRole("link", { name: "Volver a dispositivos" })).toHaveAttribute(
+      "href",
+      "/",
+    );
   });
 
   it("reports other failures", async () => {
     server.use(http.get(`${API}/devices/:name`, () => new HttpResponse(null, { status: 500 })));
     renderApp("/devices/core-rtr-01");
-    expect(await screen.findByRole("alert")).toHaveTextContent("Could not load this device.");
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "No se pudo cargar este dispositivo.",
+    );
   });
 
   it("reports failed metrics, anomalies and syslog", async () => {
@@ -119,8 +130,10 @@ describe("device detail", () => {
       http.get(`${API}/syslog`, () => new HttpResponse(null, { status: 500 })),
     );
     renderApp("/devices/core-rtr-01");
-    expect(await screen.findByText("Could not load metrics: span too long")).toBeInTheDocument();
-    expect(await screen.findByText("Could not load anomalies.")).toBeInTheDocument();
-    expect(await screen.findByText("Could not load syslog.")).toBeInTheDocument();
+    expect(
+      await screen.findByText("No se pudieron cargar las métricas: la solicitud no es válida."),
+    ).toBeInTheDocument();
+    expect(await screen.findByText("No se pudieron cargar las anomalías.")).toBeInTheDocument();
+    expect(await screen.findByText("No se pudo cargar el syslog.")).toBeInTheDocument();
   });
 });

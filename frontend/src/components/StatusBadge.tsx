@@ -1,39 +1,29 @@
 import type { DeviceStatus, Severity } from "../api/types";
+import { SEVERITY_LABEL, STATUS_LABEL } from "../lib/labels";
 import styles from "./StatusBadge.module.css";
 
-const STATUS: Record<DeviceStatus, { icon: string; label: string }> = {
-  up: { icon: "✓", label: "Up" },
-  down: { icon: "✕", label: "Down" },
-  stale: { icon: "?", label: "No data" },
-};
-
-const SEVERITY: Record<Severity, { icon: string; label: string }> = {
-  critical: { icon: "!", label: "Critical" },
-  warning: { icon: "▲", label: "Warning" },
-  info: { icon: "i", label: "Info" },
-};
+const STATUS_ICON: Record<DeviceStatus, string> = { up: "✓", down: "✕", stale: "?" };
+const SEVERITY_ICON: Record<Severity, string> = { critical: "!", warning: "▲", info: "i" };
 
 /** Status colour always travels with an icon and a word, never alone. */
 export function StatusBadge({ status }: { status: DeviceStatus }) {
-  const { icon, label } = STATUS[status];
   return (
     <span className={`${styles.badge} ${styles[status] ?? ""}`}>
       <span aria-hidden="true" className={styles.icon}>
-        {icon}
+        {STATUS_ICON[status]}
       </span>
-      {label}
+      {STATUS_LABEL[status]}
     </span>
   );
 }
 
 export function SeverityBadge({ severity }: { severity: Severity }) {
-  const { icon, label } = SEVERITY[severity];
   return (
     <span className={`${styles.badge} ${styles[severity] ?? ""}`}>
       <span aria-hidden="true" className={styles.icon}>
-        {icon}
+        {SEVERITY_ICON[severity]}
       </span>
-      {label}
+      {SEVERITY_LABEL[severity]}
     </span>
   );
 }

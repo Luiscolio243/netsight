@@ -1,5 +1,5 @@
 import { Link, useParams, useSearchParams } from "react-router";
-import { ApiError } from "../api/client";
+import { ApiError, describeError } from "../api/client";
 import { useAnomalies, useDevice, useMetrics, useSyslog } from "../api/queries";
 import type { DeviceDetail, MetricsResponse, SyslogOut } from "../api/types";
 import { AnomalyList } from "../components/AnomalyList";
@@ -12,8 +12,8 @@ import {
   formatDuration,
   formatRelative,
   formatValue,
-  syslogSeverity,
 } from "../lib/format";
+import { resolutionLabel, syslogSeverity } from "../lib/labels";
 import {
   DEFAULT_RANGE,
   isLiveRange,
@@ -37,23 +37,23 @@ function Header({ device, now }: { device: DeviceDetail; now: number }) {
       </div>
       <dl className={styles.facts}>
         <div>
-          <dt>Address</dt>
+          <dt>Dirección</dt>
           <dd>{device.address ?? "–"}</dd>
         </div>
         <div>
-          <dt>System</dt>
+          <dt>Sistema</dt>
           <dd title={device.sys_descr ?? undefined}>{device.sys_name ?? "–"}</dd>
         </div>
         <div>
-          <dt>Uptime</dt>
+          <dt>Tiempo activo</dt>
           <dd>{device.uptime_s === null ? "–" : formatDuration(device.uptime_s)}</dd>
         </div>
         <div>
-          <dt>Last poll</dt>
+          <dt>Último sondeo</dt>
           <dd>{formatRelative(device.polled_at, now)}</dd>
         </div>
         <div>
-          <dt>Agent</dt>
+          <dt>Agente</dt>
           <dd>{device.agent ?? "–"}</dd>
         </div>
       </dl>
@@ -71,13 +71,13 @@ function Interfaces({ device }: { device: DeviceDetail }) {
         <table className={ui.table}>
           <thead>
             <tr>
-              <th>Interface</th>
-              <th>Status</th>
-              <th className="num">Speed</th>
-              <th className="num">In</th>
-              <th className="num">Out</th>
-              <th className="num">In util.</th>
-              <th className="num">Out util.</th>
+              <th>Interfaz</th>
+              <th>Estado</th>
+              <th className="num">Velocidad</th>
+              <th className="num">Entrada</th>
+              <th className="num">Salida</th>
+              <th className="num">Util. entrada</th>
+              <th className="num">Util. salida</th>
             </tr>
           </thead>
           <tbody>
@@ -89,7 +89,7 @@ function Interfaces({ device }: { device: DeviceDetail }) {
                 </td>
                 <td>
                   {i.oper_up === null ? (
-                    <span className="muted">unknown</span>
+                    <span className="muted">desconocido</span>
                   ) : (
                     <StatusBadge status={i.oper_up ? "up" : "down"} />
                   )}
@@ -113,21 +113,21 @@ function Syslog({ events, error }: { events: readonly SyslogOut[]; error: boolea
     <section className={ui.card} aria-labelledby="syslog-heading">
       <div className={ui.cardHeader}>
         <h2 id="syslog-heading">Syslog</h2>
-        <span className={ui.subtitle}>latest 100 in this period</span>
+        <span className={ui.subtitle}>últimos 100 del periodo</span>
       </div>
       {error ? (
-        <p className={ui.error}>Could not load syslog.</p>
+        <p className={ui.error}>No se pudo cargar el syslog.</p>
       ) : events.length === 0 ? (
-        <p className={ui.empty}>No syslog messages in this period.</p>
+        <p className={ui.empty}>Sin mensajes de syslog en este periodo.</p>
       ) : (
         <div className={`${ui.tableWrap ?? ""} ${styles.syslog}`}>
           <table className={ui.table}>
             <thead>
               <tr>
-                <th>Time</th>
-                <th>Severity</th>
-                <th>App</th>
-                <th>Message</th>
+                <th>Hora</th>
+                <th>Severidad</th>
+                <th>Aplicación</th>
+                <th>Mensaje</th>
               </tr>
             </thead>
             <tbody>
@@ -147,7 +147,7 @@ function Syslog({ events, error }: { events: readonly SyslogOut[]; error: boolea
   );
 }
 
-const LIVE_LABEL = { live: "Live", connecting: "Connecting…", offline: "Offline" } as const;
+const LIVE_LABEL = { live: "En vivo", connecting: "Conectando…", offline: "Sin conexión" } as const;
 
 export function DeviceDetailPage() {
   const { name = "" } = useParams();
@@ -174,15 +174,19 @@ export function DeviceDetailPage() {
     const missing = device.error instanceof ApiError && device.error.status === 404;
     return (
       <div className="page-message" role="alert">
-        <p>{missing ? `Device "${name}" not found.` : "Could not load this device."}</p>
-        <Link to="/">Back to devices</Link>
+        <p>
+          {missing
+            ? `No se encontró el dispositivo "${name}".`
+            : "No se pudo cargar este dispositivo."}
+        </p>
+        <Link to="/">Volver a dispositivos</Link>
       </div>
     );
   }
   if (device.data === undefined) {
     return (
       <p className="page-message" role="status">
-        Loading…
+        Cargando…
       </p>
     );
   }
@@ -197,12 +201,12 @@ export function DeviceDetailPage() {
   return (
     <div className={styles.page}>
       <Link to="/" className={styles.back}>
-        ← Devices
+        ← Dispositivos
       </Link>
       <Header device={device.data} now={now} />
 
       <div className={ui.toolbar}>
-        <div className={ui.segmented} role="group" aria-label="Time range">
+        <div className={ui.segmented} role="group" aria-label="Periodo">
           {RANGES.map((r) => (
             <button
               key={r.key}
@@ -219,7 +223,7 @@ export function DeviceDetailPage() {
         </div>
         {interfaces.length > 0 && (
           <label className={styles.ifaceLabel}>
-            Interface
+            Interfaz
             <select
               className={ui.select}
               value={iface ?? ""}
@@ -241,14 +245,15 @@ export function DeviceDetailPage() {
           </span>
         ) : (
           <span className={styles.refresh}>
-            {metrics.data?.resolution ?? "…"} buckets, refreshes every 5 min
+            {metrics.data ? resolutionLabel(metrics.data.resolution) : "…"} · se actualiza cada 5
+            min
           </span>
         )}
       </div>
 
       {metrics.isError && (
         <p className={ui.error} role="alert">
-          Could not load metrics: {metrics.error.message}
+          No se pudieron cargar las métricas: {describeError(metrics.error)}.
         </p>
       )}
 
@@ -277,13 +282,13 @@ export function DeviceDetailPage() {
       <div className={styles.columns}>
         <section className={ui.card} aria-labelledby="timeline-heading">
           <div className={ui.cardHeader}>
-            <h2 id="timeline-heading">Anomaly timeline</h2>
+            <h2 id="timeline-heading">Línea de tiempo de anomalías</h2>
             <span className={ui.subtitle}>
               {RANGES.find((r) => r.key === range)?.label ?? range}
             </span>
           </div>
           {anomalies.isError ? (
-            <p className={ui.error}>Could not load anomalies.</p>
+            <p className={ui.error}>No se pudieron cargar las anomalías.</p>
           ) : (
             <AnomalyList anomalies={anomalies.data?.items ?? []} now={now} />
           )}

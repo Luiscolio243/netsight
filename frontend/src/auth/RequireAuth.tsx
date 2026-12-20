@@ -8,7 +8,7 @@ export function RequireAuth({ children }: { children: ReactNode }) {
   if (state.status === "loading") {
     return (
       <p className="page-message" role="status">
-        Loading…
+        Cargando…
       </p>
     );
   }

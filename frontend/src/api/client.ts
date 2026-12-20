@@ -63,3 +63,17 @@ export function unwrap<T>(result: { data?: T; error?: unknown; response: Respons
   }
   return result.data;
 }
+
+/**
+ * A Spanish, lower-case description of a failed call for the UI. The API's own detail
+ * (English, technical) stays in `ApiError.message` for debugging.
+ */
+export function describeError(error: unknown): string {
+  if (!(error instanceof ApiError)) return "no se puede conectar con el servidor";
+  if (error.status === 401) return "la sesión expiró, vuelve a iniciar sesión";
+  if (error.status === 403) return "no tienes permiso para ver esto";
+  if (error.status === 404) return "no se encontró";
+  if (error.status === 429) return "demasiadas solicitudes, espera un momento";
+  if (error.status >= 500) return "el servidor no está disponible";
+  return "la solicitud no es válida";
+}

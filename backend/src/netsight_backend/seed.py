@@ -36,12 +36,14 @@ log = structlog.stdlib.get_logger(__name__)
 
 SOURCE = "ground_truth"
 
+# Summaries are shown to operators as they are, so they are written in Spanish, the
+# language of the dashboard (code and logs stay in English).
 _PRIMARY: dict[FaultKind, tuple[Metric, str, str]] = {
-    FaultKind.LINK_DOWN: (Metric.IF_OPER_UP, "critical", "Link down"),
-    FaultKind.FLAPPING: (Metric.IF_OPER_UP, "warning", "Link flapping"),
-    FaultKind.SATURATION: (Metric.IF_OUT_UTIL_PCT, "warning", "Link saturation"),
-    FaultKind.PACKET_LOSS: (Metric.PROBE_LOSS_PCT, "warning", "Packet loss"),
-    FaultKind.DEGRADATION: (Metric.CPU_PCT, "warning", "Gradual degradation"),
+    FaultKind.LINK_DOWN: (Metric.IF_OPER_UP, "critical", "Caída de enlace"),
+    FaultKind.FLAPPING: (Metric.IF_OPER_UP, "warning", "Enlace intermitente"),
+    FaultKind.SATURATION: (Metric.IF_OUT_UTIL_PCT, "warning", "Saturación del enlace"),
+    FaultKind.PACKET_LOSS: (Metric.PROBE_LOSS_PCT, "warning", "Pérdida de paquetes"),
+    FaultKind.DEGRADATION: (Metric.CPU_PCT, "warning", "Degradación gradual"),
 }
 
 _FAULTS = TypeAdapter(list[Fault])
@@ -65,7 +67,7 @@ def fetch_faults(simulator_url: str, since: float, timeout_s: float = 10.0) -> l
 
 def anomaly_row(fault: Fault, now: float) -> dict[str, Any]:
     metric, severity, title = _PRIMARY[fault.kind]
-    where = f" on {fault.interface}" if fault.interface else ""
+    where = f" en {fault.interface}" if fault.interface else ""
     return {
         "metric": str(metric),
         "kind": fault.kind.value,
@@ -74,7 +76,7 @@ def anomaly_row(fault: Fault, now: float) -> dict[str, Any]:
         "score": fault.magnitude,
         "started_at": from_epoch(fault.start),
         "ended_at": from_epoch(fault.end) if fault.end <= now else None,
-        "summary": f"{title}{where} (simulated fault, magnitude {fault.magnitude:.2f})",
+        "summary": f"{title}{where} (falla simulada, magnitud {fault.magnitude:.2f})",
         "details": json.dumps(
             {
                 "fault_id": fault.id,

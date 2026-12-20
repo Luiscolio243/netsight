@@ -1,5 +1,7 @@
-const NUMBER = new Intl.NumberFormat("en", { maximumFractionDigits: 1 });
-const PRECISE = new Intl.NumberFormat("en", { maximumFractionDigits: 2 });
+import { LOCALE } from "./labels";
+
+const NUMBER = new Intl.NumberFormat(LOCALE, { maximumFractionDigits: 1 });
+const PRECISE = new Intl.NumberFormat(LOCALE, { maximumFractionDigits: 2 });
 
 const BIT_UNITS = ["bit/s", "kbit/s", "Mbit/s", "Gbit/s", "Tbit/s"];
 
@@ -24,7 +26,7 @@ export function formatValue(value: number | null | undefined, unit: string): str
     case "ms":
       return `${PRECISE.format(value)} ms`;
     case "bool":
-      return value >= 0.5 ? "up" : "down";
+      return value >= 0.5 ? "activo" : "caído";
     case "s":
       return formatDuration(value);
     case "1/s":
@@ -37,7 +39,7 @@ export function formatValue(value: number | null | undefined, unit: string): str
 /** Compact axis tick for a unit (no unit suffix except where it carries the scale). */
 export function formatTick(value: number, unit: string): string {
   if (unit === "bit/s") return formatBits(value).replace("bit/s", "").trim() || "0";
-  if (unit === "bool") return value >= 0.5 ? "up" : "down";
+  if (unit === "bool") return value >= 0.5 ? "activo" : "caído";
   return NUMBER.format(value);
 }
 
@@ -53,35 +55,25 @@ export function formatDuration(seconds: number): string {
 }
 
 export function formatRelative(iso: string | null, now: number): string {
-  if (iso === null) return "never";
+  if (iso === null) return "nunca";
   const seconds = Math.round((now - Date.parse(iso)) / 1000);
-  if (seconds < 5) return "just now";
-  return `${formatDuration(seconds)} ago`;
+  if (seconds < 5) return "justo ahora";
+  return `hace ${formatDuration(seconds)}`;
 }
 
-const DATE_TIME = new Intl.DateTimeFormat("en-GB", {
+const DATE_TIME = new Intl.DateTimeFormat(LOCALE, {
   day: "2-digit",
   month: "short",
   hour: "2-digit",
   minute: "2-digit",
   second: "2-digit",
+  hourCycle: "h23",
 });
 
+/** "19 dic 14:05:09": day, short month and 24-hour time, in the browser's time zone. */
 export function formatDateTime(value: string | number): string {
-  return DATE_TIME.format(typeof value === "number" ? value : Date.parse(value));
-}
-
-const SYSLOG_SEVERITIES = [
-  "emergency",
-  "alert",
-  "critical",
-  "error",
-  "warning",
-  "notice",
-  "info",
-  "debug",
-];
-
-export function syslogSeverity(level: number | null): string {
-  return level === null ? "unknown" : (SYSLOG_SEVERITIES[level] ?? "unknown");
+  const ms = typeof value === "number" ? value : Date.parse(value);
+  const part = new Map(DATE_TIME.formatToParts(ms).map((p) => [p.type, p.value]));
+  const at = (type: Intl.DateTimeFormatPartTypes) => part.get(type) ?? "";
+  return `${at("day")} ${at("month")} ${at("hour")}:${at("minute")}:${at("second")}`;
 }

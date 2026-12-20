@@ -12,41 +12,41 @@ export interface ChartSpec {
 
 export const CHARTS: ChartSpec[] = [
   {
-    title: "Traffic",
+    title: "Tráfico",
     unit: "bit/s",
     scope: "interface",
     lines: [
-      { metric: "if_in_bps", label: "In" },
-      { metric: "if_out_bps", label: "Out" },
+      { metric: "if_in_bps", label: "Entrada" },
+      { metric: "if_out_bps", label: "Salida" },
     ],
   },
   {
-    title: "Utilization",
+    title: "Utilización",
     unit: "%",
     scope: "interface",
     lines: [
-      { metric: "if_in_util_pct", label: "In" },
-      { metric: "if_out_util_pct", label: "Out" },
+      { metric: "if_in_util_pct", label: "Entrada" },
+      { metric: "if_out_util_pct", label: "Salida" },
     ],
   },
   {
-    title: "Link status",
+    title: "Estado del enlace",
     unit: "bool",
     scope: "interface",
     step: true,
-    lines: [{ metric: "if_oper_up", label: "Oper status" }],
+    lines: [{ metric: "if_oper_up", label: "Estado operativo" }],
   },
   {
-    title: "CPU and memory",
+    title: "CPU y memoria",
     unit: "%",
     scope: "device",
     lines: [
       { metric: "cpu_pct", label: "CPU" },
-      { metric: "mem_used_pct", label: "Memory" },
+      { metric: "mem_used_pct", label: "Memoria" },
     ],
   },
   {
-    title: "Latency",
+    title: "Latencia",
     unit: "ms",
     scope: "device",
     lines: [
@@ -55,10 +55,10 @@ export const CHARTS: ChartSpec[] = [
     ],
   },
   {
-    title: "Packet loss",
+    title: "Pérdida de paquetes",
     unit: "%",
     scope: "device",
-    lines: [{ metric: "probe_loss_pct", label: "Loss" }],
+    lines: [{ metric: "probe_loss_pct", label: "Pérdida" }],
   },
 ];
 
@@ -84,9 +84,9 @@ export function linesFor(
  */
 export function asAvailability(spec: ChartSpec, lines: Line[]): [ChartSpec, Line[]] {
   return [
-    { ...spec, title: "Link availability", unit: "%", step: false },
+    { ...spec, title: "Disponibilidad del enlace", unit: "%", step: false },
     lines.map((l) => ({
-      label: "Availability",
+      label: "Disponibilidad",
       points: { t: l.points.t, v: l.points.v.map((v) => v * 100) },
     })),
   ];

@@ -705,7 +705,7 @@ async def test_seed_loads_faults_as_ground_truth(
     again = await seed(database_url, faults, now=t + 700)  # f2 has ended, f4 has run
     assert again.written == 3
     rows = await connection.fetch(
-        "SELECT a.external_id, a.metric, a.severity, a.ended_at, i.name AS interface "
+        "SELECT a.external_id, a.metric, a.severity, a.ended_at, a.summary, i.name AS interface "
         "FROM anomalies a LEFT JOIN interfaces i ON i.id = a.interface_id "
         "WHERE a.source = $1 ORDER BY a.external_id",
         SOURCE,
@@ -716,6 +716,7 @@ async def test_seed_loads_faults_as_ground_truth(
         ("f4", "cpu_pct", "warning"),
     ]
     assert rows[0]["interface"] == "Gi0/2"
+    assert rows[0]["summary"] == "Caída de enlace en Gi0/2 (falla simulada, magnitud 1.00)"
     assert rows[1]["ended_at"] == datetime.fromtimestamp(t + 600, tz=UTC)
 
 

@@ -33,7 +33,7 @@ export function LoginPage() {
       await login(username.trim(), password);
       await navigate(target, { replace: true });
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : "Cannot reach the server.");
+      setError(err instanceof ApiError ? err.message : "No se puede conectar con el servidor.");
       setBusy(false);
     }
   }
@@ -50,9 +50,9 @@ export function LoginPage() {
           <img src="/favicon.svg" alt="" width={28} height={28} />
           <h1>NetSight</h1>
         </div>
-        <p className="muted">Sign in to the network dashboard.</p>
+        <p className="muted">Inicia sesión en el panel de monitoreo de red.</p>
         <label className={styles.field}>
-          Username
+          Usuario
           <input
             className={ui.input}
             name="username"
@@ -65,7 +65,7 @@ export function LoginPage() {
           />
         </label>
         <label className={styles.field}>
-          Password
+          Contraseña
           <input
             className={ui.input}
             name="password"
@@ -88,7 +88,7 @@ export function LoginPage() {
           className={`${ui.button ?? ""} ${ui.primary ?? ""}`}
           disabled={busy || state.status === "loading"}
         >
-          {busy ? "Signing in…" : "Sign in"}
+          {busy ? "Iniciando sesión…" : "Iniciar sesión"}
         </button>
       </form>
     </div>

@@ -16,7 +16,7 @@ const DeviceDetailPage = lazy(async () => {
 
 const loading = (
   <p className="page-message" role="status">
-    Loading…
+    Cargando…
   </p>
 );
 
@@ -40,7 +40,7 @@ export function AppRoutes() {
             </Suspense>
           }
         />
-        <Route path="*" element={<p className="page-message">Page not found.</p>} />
+        <Route path="*" element={<p className="page-message">Página no encontrada.</p>} />
       </Route>
     </Routes>
   );

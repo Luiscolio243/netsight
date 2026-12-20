@@ -1,6 +1,7 @@
 import { Link } from "react-router";
 import type { AnomalyOut } from "../api/types";
 import { formatDateTime, formatDuration } from "../lib/format";
+import { kindLabel, metricLabel, sourceLabel } from "../lib/labels";
 import { SeverityBadge } from "./StatusBadge";
 import styles from "./AnomalyList.module.css";
 
@@ -12,14 +13,17 @@ interface Props {
 }
 
 function what(a: AnomalyOut): string {
-  const parts = [a.kind ?? "anomaly", a.metric, a.interface].filter(Boolean);
-  return parts.join(" · ");
+  const kind = a.kind === null ? "Anomalía" : kindLabel(a.kind);
+  const metric = a.metric === null ? null : metricLabel(a.metric);
+  // "Pérdida de paquetes · pérdida de paquetes" says the same thing twice.
+  const sameAsKind = metric?.toLowerCase() === kind.toLowerCase();
+  return [kind, sameAsKind ? null : metric, a.interface].filter(Boolean).join(" · ");
 }
 
 /** Anomalies newest first, as a vertical timeline. */
 export function AnomalyList({ anomalies, showDevice = false, now }: Props) {
   if (anomalies.length === 0) {
-    return <p className={styles.empty}>No anomalies in this period.</p>;
+    return <p className={styles.empty}>Sin anomalías en este periodo.</p>;
   }
   return (
     <ol className={styles.list}>
@@ -36,13 +40,13 @@ export function AnomalyList({ anomalies, showDevice = false, now }: Props) {
                 </Link>
               )}
               <span className={styles.what}>{what(a)}</span>
-              {a.ended_at === null && <span className={styles.open}>ongoing</span>}
+              {a.ended_at === null && <span className={styles.open}>en curso</span>}
             </div>
             <div className={styles.meta}>
               <time dateTime={a.started_at}>{formatDateTime(a.started_at)}</time>
               {" · "}
               {formatDuration((end - start) / 1000)}
-              {a.source !== "detector" && ` · ${a.source}`}
+              {a.source !== "detector" && ` · ${sourceLabel(a.source)}`}
             </div>
             <p className={styles.summary}>{a.summary}</p>
           </li>

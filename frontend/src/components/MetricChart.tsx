@@ -59,28 +59,30 @@ export function MetricChart(props: Props) {
         <h2>{title}</h2>
         {bands.length > 0 && (
           <span className={ui.subtitle}>
-            {bands.length} {bands.length === 1 ? "anomaly" : "anomalies"} shaded
+            {bands.length === 1
+              ? "1 anomalía sombreada"
+              : `${String(bands.length)} anomalías sombreadas`}
           </span>
         )}
       </div>
       {hasData ? (
-        <EChart option={option} height={200} label={`${title} chart`} />
+        <EChart option={option} height={200} label={`Gráfica de ${title}`} />
       ) : (
-        <p className={`${ui.empty ?? ""} ${styles.noData}`}>No data in this period.</p>
+        <p className={`${ui.empty ?? ""} ${styles.noData}`}>Sin datos en este periodo.</p>
       )}
       <table className={styles.stats}>
-        <caption className="visually-hidden">{title}: latest, minimum and maximum</caption>
+        <caption className="visually-hidden">{title}: último, mínimo y máximo</caption>
         <thead>
           <tr>
-            <th scope="col">Series</th>
+            <th scope="col">Serie</th>
             <th scope="col" className="num">
-              Latest
+              Último
             </th>
             <th scope="col" className="num">
-              Min
+              Mín.
             </th>
             <th scope="col" className="num">
-              Max
+              Máx.
             </th>
           </tr>
         </thead>

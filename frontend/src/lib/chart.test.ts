@@ -50,7 +50,7 @@ describe("anomaly bands", () => {
     const ongoing = anomaly({ ended_at: null, kind: null });
     const [band] = bandsFor([ongoing], ["if_oper_up"], 123_456_789_000);
     expect(band?.end).toBe(123_456_789_000);
-    expect(band?.label).toBe("if_oper_up");
+    expect(band?.label).toBe("estado del enlace");
     expect(band?.severity).toBe("critical");
   });
 });

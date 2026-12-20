@@ -1,6 +1,7 @@
 import type { EChartsCoreOption } from "echarts/core";
 import type { AnomalyOut, Severity } from "../api/types";
 import { formatDateTime, formatTick, formatValue } from "./format";
+import { kindLabel, metricLabel } from "./labels";
 import type { ChartTheme } from "./theme";
 
 export interface ChartSeries {
@@ -46,7 +47,12 @@ export function bandsFor(
       start: Date.parse(a.started_at),
       end: a.ended_at === null ? now : Date.parse(a.ended_at),
       severity: a.severity,
-      label: a.kind ?? a.metric ?? "anomaly",
+      label:
+        a.kind !== null
+          ? kindLabel(a.kind)
+          : a.metric !== null
+            ? metricLabel(a.metric)
+            : "Anomalía",
     }));
 }
 

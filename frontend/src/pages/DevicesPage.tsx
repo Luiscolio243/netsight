@@ -1,19 +1,21 @@
 import { useDeferredValue, useState } from "react";
 import { Link } from "react-router";
+import { describeError } from "../api/client";
 import { useAnomalies, useDevices } from "../api/queries";
 import type { DeviceStatus, DeviceSummary } from "../api/types";
 import { AnomalyList } from "../components/AnomalyList";
 import { StatusBadge } from "../components/StatusBadge";
 import ui from "../components/ui.module.css";
 import { formatRelative, formatValue } from "../lib/format";
+import { STATUS_LABEL } from "../lib/labels";
 import { useNow } from "../lib/useLive";
 import styles from "./DevicesPage.module.css";
 
 const FILTERS: { value: DeviceStatus | null; label: string }[] = [
-  { value: null, label: "All" },
-  { value: "up", label: "Up" },
-  { value: "down", label: "Down" },
-  { value: "stale", label: "No data" },
+  { value: null, label: "Todos" },
+  { value: "up", label: STATUS_LABEL.up },
+  { value: "down", label: STATUS_LABEL.down },
+  { value: "stale", label: STATUS_LABEL.stale },
 ];
 
 function Tile({ label, value }: { label: string; value: number | string }) {
@@ -69,35 +71,35 @@ export function DevicesPage() {
   return (
     <div className={styles.page}>
       <div className={styles.titleRow}>
-        <h1>Devices</h1>
-        <span className="muted">Refreshes every 15 s</span>
+        <h1>Dispositivos</h1>
+        <span className="muted">Se actualiza cada 15 s</span>
       </div>
 
-      <section className={styles.tiles} aria-label="Fleet summary">
-        <Tile label="Devices" value={all.data ? fleet.length : "–"} />
-        <Tile label="Up" value={all.data ? count("up") : "–"} />
-        <Tile label="Down" value={all.data ? count("down") : "–"} />
-        <Tile label="No data" value={all.data ? count("stale") : "–"} />
-        <Tile label="Open anomalies" value={all.data ? openAnomalies : "–"} />
+      <section className={styles.tiles} aria-label="Resumen de la red">
+        <Tile label="Dispositivos" value={all.data ? fleet.length : "–"} />
+        <Tile label={STATUS_LABEL.up} value={all.data ? count("up") : "–"} />
+        <Tile label={STATUS_LABEL.down} value={all.data ? count("down") : "–"} />
+        <Tile label={STATUS_LABEL.stale} value={all.data ? count("stale") : "–"} />
+        <Tile label="Anomalías abiertas" value={all.data ? openAnomalies : "–"} />
       </section>
 
       <div className={styles.columns}>
         <section className={ui.card} aria-labelledby="devices-heading">
           <div className={ui.cardHeader}>
-            <h2 id="devices-heading">Inventory</h2>
+            <h2 id="devices-heading">Inventario</h2>
           </div>
           <div className={ui.toolbar}>
             <input
               className={ui.input}
               type="search"
-              placeholder="Search name or address"
-              aria-label="Search devices"
+              placeholder="Buscar nombre o IP"
+              aria-label="Buscar dispositivos"
               value={search}
               onChange={(e) => {
                 setSearch(e.target.value);
               }}
             />
-            <div className={ui.segmented} role="group" aria-label="Filter by status">
+            <div className={ui.segmented} role="group" aria-label="Filtrar por estado">
               {FILTERS.map((f) => (
                 <button
                   key={f.label}
@@ -114,7 +116,7 @@ export function DevicesPage() {
           </div>
           {devices.isError ? (
             <p className={ui.error} role="alert">
-              Could not load devices: {devices.error.message}
+              No se pudieron cargar los dispositivos: {describeError(devices.error)}.
             </p>
           ) : (
             <div
@@ -123,15 +125,15 @@ export function DevicesPage() {
               <table className={ui.table}>
                 <thead>
                   <tr>
-                    <th>Device</th>
-                    <th>Status</th>
+                    <th>Dispositivo</th>
+                    <th>Estado</th>
                     <th className="num">CPU</th>
-                    <th className="num">Memory</th>
+                    <th className="num">Memoria</th>
                     <th className="num">RTT</th>
-                    <th className="num">Loss</th>
-                    <th className="num">Interfaces up</th>
-                    <th className="num">Open anomalies</th>
-                    <th>Last poll</th>
+                    <th className="num">Pérdida</th>
+                    <th className="num">Interfaces activas</th>
+                    <th className="num">Anomalías abiertas</th>
+                    <th>Último sondeo</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -140,9 +142,9 @@ export function DevicesPage() {
                   ))}
                 </tbody>
               </table>
-              {devices.isPending && <p className={ui.empty}>Loading…</p>}
+              {devices.isPending && <p className={ui.empty}>Cargando…</p>}
               {devices.data?.items.length === 0 && (
-                <p className={ui.empty}>No devices match these filters.</p>
+                <p className={ui.empty}>Ningún dispositivo coincide con estos filtros.</p>
               )}
             </div>
           )}
@@ -150,10 +152,10 @@ export function DevicesPage() {
 
         <section className={ui.card} aria-labelledby="recent-heading">
           <div className={ui.cardHeader}>
-            <h2 id="recent-heading">Recent anomalies</h2>
+            <h2 id="recent-heading">Anomalías recientes</h2>
           </div>
           {anomalies.isError ? (
-            <p className={ui.error}>Could not load anomalies.</p>
+            <p className={ui.error}>No se pudieron cargar las anomalías.</p>
           ) : (
             <AnomalyList anomalies={anomalies.data?.items ?? []} showDevice now={now} />
           )}

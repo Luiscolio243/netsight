@@ -19,6 +19,34 @@ echarts.use([
   CanvasRenderer,
 ]);
 
+type LocaleOption = Exclude<NonNullable<echarts.EChartsInitOpts["locale"]>, string>;
+
+/**
+ * Month and day names for the time axis. ECharts fills every other key from its
+ * English default, so only the time names are needed (no extra locale bundle).
+ */
+const SPANISH: Pick<LocaleOption, "time"> = {
+  time: {
+    month: [
+      "enero",
+      "febrero",
+      "marzo",
+      "abril",
+      "mayo",
+      "junio",
+      "julio",
+      "agosto",
+      "septiembre",
+      "octubre",
+      "noviembre",
+      "diciembre",
+    ],
+    monthAbbr: ["ene", "feb", "mar", "abr", "may", "jun", "jul", "ago", "sep", "oct", "nov", "dic"],
+    dayOfWeek: ["domingo", "lunes", "martes", "miércoles", "jueves", "viernes", "sábado"],
+    dayOfWeekAbbr: ["dom", "lun", "mar", "mié", "jue", "vie", "sáb"],
+  },
+};
+
 interface Props {
   option: echarts.EChartsCoreOption;
   height: number;
@@ -33,7 +61,10 @@ export function EChart({ option, height, label }: Props) {
   useEffect(() => {
     const element = container.current;
     if (element === null) return;
-    const instance = echarts.init(element, undefined, { renderer: "canvas" });
+    const instance = echarts.init(element, undefined, {
+      renderer: "canvas",
+      locale: SPANISH as LocaleOption,
+    });
     chart.current = instance;
     const observer = new ResizeObserver(() => {
       instance.resize();

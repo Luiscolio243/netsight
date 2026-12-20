@@ -4,7 +4,7 @@ import { CHARTS, chartFor } from "./deviceCharts";
 import { emptyBuffer } from "./series";
 
 const linkStatus = CHARTS.find((c) => c.unit === "bool");
-const traffic = CHARTS.find((c) => c.title === "Traffic");
+const traffic = CHARTS.find((c) => c.title === "Tráfico");
 
 describe("device charts", () => {
   it("never mixes units on one chart", () => {
@@ -14,7 +14,7 @@ describe("device charts", () => {
   it("takes interface series for the selected interface", () => {
     if (traffic === undefined) throw new Error("no traffic chart");
     const [, lines] = chartFor(traffic, metrics(), emptyBuffer("core-rtr-01"), "Te0/0/1");
-    expect(lines.map((l) => l.label)).toEqual(["In", "Out"]);
+    expect(lines.map((l) => l.label)).toEqual(["Entrada", "Salida"]);
     expect(lines[0]?.points.v).toEqual([1.0e9, 1.2e9]);
     const [, other] = chartFor(traffic, metrics(), emptyBuffer("core-rtr-01"), "Gi9");
     expect(other[0]?.points.t).toEqual([]);
@@ -27,12 +27,12 @@ describe("device charts", () => {
     expect(rawLines[0]?.points.v).toEqual([1, 0.5]);
 
     const [spec, lines] = chartFor(linkStatus, metrics("1h"), emptyBuffer("x"), "Te0/0/1");
-    expect(spec).toMatchObject({ title: "Link availability", unit: "%", step: false });
-    expect(lines[0]).toMatchObject({ label: "Availability", points: { v: [100, 50] } });
+    expect(spec).toMatchObject({ title: "Disponibilidad del enlace", unit: "%", step: false });
+    expect(lines[0]).toMatchObject({ label: "Disponibilidad", points: { v: [100, 50] } });
   });
 
   it("merges live points into the fetched series", () => {
-    const cpu = CHARTS.find((c) => c.title === "CPU and memory");
+    const cpu = CHARTS.find((c) => c.title === "CPU y memoria");
     if (cpu === undefined) throw new Error("no cpu chart");
     const buffer = {
       device: "core-rtr-01",

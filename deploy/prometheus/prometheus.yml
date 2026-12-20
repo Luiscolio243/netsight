@@ -14,6 +14,10 @@ scrape_configs:
   - job_name: simulator
     static_configs:
       - targets: ["simulator:9102"]
+  - job_name: api
+    metrics_path: /metrics/
+    static_configs:
+      - targets: ["api:8000"]
   - job_name: prometheus
     static_configs:
       - targets: ["localhost:9090"]

@@ -86,6 +86,12 @@ services:
     environment:
       NETSIGHT_DATABASE_URL: *database-url
       NETSIGHT_LOG_LEVEL: ${LOG_LEVEL:-INFO}
+      # First dashboard account, created only if it does not exist yet.
+      NETSIGHT_BOOTSTRAP_ADMIN_USER: ${NETSIGHT_ADMIN_USER:-admin}
+      NETSIGHT_BOOTSTRAP_ADMIN_PASSWORD: ${NETSIGHT_ADMIN_PASSWORD:-netsight}
+      # Read-only database login used by Grafana (no access to the users table).
+      NETSIGHT_READONLY_DB_USER: ${READONLY_DB_USER:-grafana_reader}
+      NETSIGHT_READONLY_DB_PASSWORD: ${READONLY_DB_PASSWORD:-netsight-reader}
     depends_on:
       timescaledb:
         condition: service_healthy
@@ -110,6 +116,49 @@ services:
       test: ["CMD", "python", "-c",
              "import urllib.request; urllib.request.urlopen('http://127.0.0.1:9103/metrics', timeout=3)"]
       <<: *python-healthcheck
+    restart: unless-stopped
+    logging: *logging
+
+  api:
+    build: *backend-build
+    command: ["netsight-api"]
+    environment:
+      NETSIGHT_DATABASE_URL: *database-url
+      NETSIGHT_BUS_URL: redis://redis:6379/0
+      NETSIGHT_LOG_LEVEL: ${LOG_LEVEL:-INFO}
+      # Unset: a random key per start (a restart logs everyone out). Set it to keep sessions.
+      NETSIGHT_JWT_SECRET: ${NETSIGHT_JWT_SECRET:-}
+      # Plain HTTP on localhost; behind HTTPS (AWS) the cookie is Secure.
+      NETSIGHT_COOKIE_SECURE: ${NETSIGHT_COOKIE_SECURE:-false}
+      # Only the web proxy reaches the API inside the compose network.
+      NETSIGHT_FORWARDED_ALLOW_IPS: "*"
+    ports:
+      - "127.0.0.1:${API_PORT:-8000}:8000"
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+      redis:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "python", "-c",
+             "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/healthz', timeout=3)"]
+      <<: *python-healthcheck
+    restart: unless-stopped
+    logging: *logging
+
+  web:
+    build:
+      context: ../frontend
+    ports:
+      - "127.0.0.1:${WEB_PORT:-8081}:8080"
+    depends_on:
+      api:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:8080/healthz"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
     restart: unless-stopped
     logging: *logging
 
@@ -200,8 +249,8 @@ services:
       GF_ANALYTICS_CHECK_FOR_UPDATES: "false"
       GF_NEWS_NEWS_FEED_ENABLED: "false"
       GF_DASHBOARDS_DEFAULT_HOME_DASHBOARD_PATH: /etc/grafana/dashboards/pipeline.json
-      NETSIGHT_DB_USER: ${POSTGRES_USER:-netsight}
-      NETSIGHT_DB_PASSWORD: ${POSTGRES_PASSWORD:-netsight}
+      NETSIGHT_DB_USER: ${READONLY_DB_USER:-grafana_reader}
+      NETSIGHT_DB_PASSWORD: ${READONLY_DB_PASSWORD:-netsight-reader}
       NETSIGHT_DB_NAME: ${POSTGRES_DB:-netsight}
     ports:
       - "127.0.0.1:${GRAFANA_PORT:-3000}:3000"
@@ -212,8 +261,8 @@ services:
     depends_on:
       prometheus:
         condition: service_healthy
-      timescaledb:
-        condition: service_healthy
+      migrate:  # creates the read-only database login Grafana uses
+        condition: service_completed_successfully
     healthcheck:
       test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:3000/api/health || exit 1"]
       interval: 10s

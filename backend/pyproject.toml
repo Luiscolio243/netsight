@@ -1,19 +1,27 @@
 [project]
 name = "netsight-backend"
 version = "0.1.0"
-description = "NetSight backend: database models and migrations, ingestion and processing workers"
+description = "NetSight backend: database schema, ingestion worker and the REST/WebSocket API"
 requires-python = ">=3.12,<3.13"
 dependencies = [
     "alembic>=1.14",
+    "argon2-cffi>=23.1",
     "asyncpg>=0.30",
+    "fastapi>=0.115",
     "netsight-common",
+    "prometheus-client>=0.21",
     "pydantic-settings>=2.6",
+    "pyjwt>=2.10",
     "sqlalchemy[asyncio]>=2.0.36",
+    "uvicorn>=0.32",
+    "websockets>=15.0",
 ]
 
 [project.scripts]
 netsight-migrate = "netsight_backend.db.migrate:main"
 netsight-writer = "netsight_backend.workers.ingest_writer:main"
+netsight-api = "netsight_backend.api.app:main"
+netsight-seed-demo = "netsight_backend.seed:main"
 
 [tool.uv.sources]
 netsight-common = { workspace = true }

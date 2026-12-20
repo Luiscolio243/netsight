@@ -19,6 +19,7 @@ dev = [
     "pytest>=8.3",
     "pytest-asyncio>=0.24",
     "pytest-cov>=6.0",
+    "pytest-timeout>=2.3",
     "ruff>=0.8",
     "types-pyyaml>=6.0",
 ]
@@ -88,6 +89,7 @@ filterwarnings = [
     "ignore:Using `httpx` with `starlette.testclient`",
 ]
 asyncio_default_fixture_loop_scope = "function"
+timeout = 120  # a hung socket or broker must fail the test, not stall CI
 testpaths = ["libs/common/tests", "collectors/tests", "backend/tests"]
 markers = [
     "db: needs TimescaleDB (set NETSIGHT_TEST_DATABASE_URL)",
@@ -98,6 +100,7 @@ markers = [
 # --------------------------------------------------------------------------- coverage
 [tool.coverage.run]
 branch = true
+concurrency = ["greenlet", "thread"]  # SQLAlchemy's asyncio layer runs code in greenlets
 source = ["netsight_common", "netsight_collectors", "netsight_backend"]
 
 [tool.coverage.report]

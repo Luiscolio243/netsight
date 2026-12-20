@@ -1,0 +1,30 @@
+[project]
+name = "netsight-collectors"
+version = "0.1.0"
+description = "NetSight edge agent (SNMP, probes, syslog) and network device simulator"
+requires-python = ">=3.12,<3.13"
+dependencies = [
+    "icmplib>=3.0",
+    "netsight-common",
+    "pydantic-settings>=2.6",
+    "pysnmp>=7.1",
+    "pyyaml>=6.0",
+]
+
+[project.optional-dependencies]
+# The simulator's HTTP control API; not installed in the edge agent image.
+sim = [
+    "fastapi>=0.115",
+    "uvicorn>=0.32",
+]
+
+[project.scripts]
+netsight-agent = "netsight_collectors.agent.main:main"
+netsight-simulator = "netsight_collectors.simulator.cli:main"
+
+[tool.uv.sources]
+netsight-common = { workspace = true }
+
+[build-system]
+requires = ["uv_build>=0.14.0,<0.15"]
+build-backend = "uv_build"

@@ -1,0 +1,108 @@
+[project]
+name = "netsight"
+version = "0.1.0"
+description = "Network monitoring platform with anomaly detection (AIOps)"
+requires-python = ">=3.12,<3.13"
+dependencies = [
+    "netsight-common",
+    "netsight-collectors[sim]",
+    "netsight-backend",
+]
+
+[dependency-groups]
+dev = [
+    "asyncpg-stubs>=0.30",
+    "fakeredis>=2.26",
+    "httpx>=0.28",
+    "mypy>=1.13",
+    "pre-commit>=4.0",
+    "pytest>=8.3",
+    "pytest-asyncio>=0.24",
+    "pytest-cov>=6.0",
+    "ruff>=0.8",
+    "types-pyyaml>=6.0",
+]
+
+[tool.uv]
+package = false
+
+[tool.uv.workspace]
+members = ["libs/common", "collectors", "backend"]
+
+[tool.uv.sources]
+netsight-common = { workspace = true }
+netsight-collectors = { workspace = true }
+netsight-backend = { workspace = true }
+
+# --------------------------------------------------------------------------- ruff
+[tool.ruff]
+line-length = 100
+target-version = "py312"
+src = ["libs/common/src", "collectors/src", "backend/src"]
+
+[tool.ruff.lint]
+select = [
+    "E", "W", "F", "I", "UP", "B", "SIM", "C4", "RUF", "ASYNC", "S", "PT",
+    "PL", "DTZ", "TID", "T20", "PERF", "RET", "ARG",
+]
+ignore = [
+    "PLR0913",  # many arguments: config-heavy constructors are explicit on purpose
+    "PLR2004",  # magic values: protocol constants are clearer inline
+    "S104",     # binding to 0.0.0.0 is intended inside containers
+]
+
+[tool.ruff.lint.per-file-ignores]
+"**/tests/**" = ["S101", "S105", "S106", "PLR0915", "ARG001", "ARG002"]
+"tests/**" = ["S101", "S603", "S607"]
+"scripts/**" = ["T201", "S603", "S607"]
+"backend/alembic/**" = ["E501"]
+
+[tool.ruff.lint.isort]
+known-first-party = ["netsight_common", "netsight_collectors", "netsight_backend"]
+
+# --------------------------------------------------------------------------- mypy
+[tool.mypy]
+python_version = "3.12"
+strict = true
+warn_unreachable = true
+plugins = ["pydantic.mypy"]
+mypy_path = ["libs/common/src", "collectors/src", "backend/src"]
+files = ["libs/common/src", "collectors/src", "backend/src"]
+
+[[tool.mypy.overrides]]
+module = ["pysnmp.*", "icmplib.*", "fakeredis.*"]
+ignore_missing_imports = true
+
+[tool.pydantic-mypy]
+init_forbid_extra = true
+init_typed = true
+warn_required_dynamic_aliases = true
+
+# --------------------------------------------------------------------------- pytest
+[tool.pytest.ini_options]
+addopts = ["--import-mode=importlib", "-ra", "--strict-markers", "-m", "not compose"]
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
+testpaths = ["libs/common/tests", "collectors/tests", "backend/tests"]
+markers = [
+    "db: needs TimescaleDB (set NETSIGHT_TEST_DATABASE_URL)",
+    "redis: needs a real Redis server (set NETSIGHT_TEST_REDIS_URL)",
+    "compose: end-to-end test against the running docker compose stack",
+]
+filterwarnings = ["error::pytest.PytestUnraisableExceptionWarning"]
+
+# --------------------------------------------------------------------------- coverage
+[tool.coverage.run]
+branch = true
+source = ["netsight_common", "netsight_collectors", "netsight_backend"]
+
+[tool.coverage.report]
+show_missing = true
+skip_covered = true
+exclude_also = [
+    "if TYPE_CHECKING:",
+    "raise NotImplementedError",
+    "@overload",
+    "^\\s*\\.\\.\\.$",
+    "if __name__ == .__main__.:",
+]

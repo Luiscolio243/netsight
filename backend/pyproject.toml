@@ -1,0 +1,23 @@
+[project]
+name = "netsight-backend"
+version = "0.1.0"
+description = "NetSight backend: database models and migrations, ingestion and processing workers"
+requires-python = ">=3.12,<3.13"
+dependencies = [
+    "alembic>=1.14",
+    "asyncpg>=0.30",
+    "netsight-common",
+    "pydantic-settings>=2.6",
+    "sqlalchemy[asyncio]>=2.0.36",
+]
+
+[project.scripts]
+netsight-migrate = "netsight_backend.db.migrate:main"
+netsight-writer = "netsight_backend.workers.ingest_writer:main"
+
+[tool.uv.sources]
+netsight-common = { workspace = true }
+
+[build-system]
+requires = ["uv_build>=0.14.0,<0.15"]
+build-backend = "uv_build"

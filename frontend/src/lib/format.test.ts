@@ -6,7 +6,6 @@ import {
   formatRelative,
   formatTick,
   formatValue,
-  syslogSeverity,
 } from "./format";
 
 describe("formatBits", () => {
@@ -24,8 +23,8 @@ describe("formatValue", () => {
   it("formats each unit", () => {
     expect(formatValue(12.345, "%")).toBe("12.3 %");
     expect(formatValue(4.256, "ms")).toBe("4.26 ms");
-    expect(formatValue(1, "bool")).toBe("up");
-    expect(formatValue(0, "bool")).toBe("down");
+    expect(formatValue(1, "bool")).toBe("activo");
+    expect(formatValue(0, "bool")).toBe("caído");
     expect(formatValue(3_700, "s")).toBe("1 h 1 min");
     expect(formatValue(0.5, "1/s")).toBe("0.5/s");
     expect(formatValue(2e6, "bit/s")).toBe("2 Mbit/s");
@@ -43,7 +42,7 @@ describe("formatTick", () => {
   it("keeps axis labels short", () => {
     expect(formatTick(2_500_000_000, "bit/s")).toBe("2.5 G");
     expect(formatTick(0, "bit/s")).toBe("0");
-    expect(formatTick(1, "bool")).toBe("up");
+    expect(formatTick(1, "bool")).toBe("activo");
     expect(formatTick(40, "%")).toBe("40");
   });
 });
@@ -59,22 +58,14 @@ describe("durations and times", () => {
 
   it("formats relative times", () => {
     const now = Date.parse("2026-12-19T12:00:00Z");
-    expect(formatRelative(null, now)).toBe("never");
-    expect(formatRelative("2026-12-19T11:59:58Z", now)).toBe("just now");
-    expect(formatRelative("2026-12-19T11:58:00Z", now)).toBe("2 min ago");
+    expect(formatRelative(null, now)).toBe("nunca");
+    expect(formatRelative("2026-12-19T11:59:58Z", now)).toBe("justo ahora");
+    expect(formatRelative("2026-12-19T11:58:00Z", now)).toBe("hace 2 min");
   });
 
   it("formats absolute times from strings and numbers alike", () => {
     const value = "2026-12-19T12:00:00Z";
     expect(formatDateTime(value)).toBe(formatDateTime(Date.parse(value)));
-    expect(formatDateTime(value)).toMatch(/19 Dec/);
-  });
-
-  it("names syslog severities", () => {
-    expect(syslogSeverity(0)).toBe("emergency");
-    expect(syslogSeverity(3)).toBe("error");
-    expect(syslogSeverity(7)).toBe("debug");
-    expect(syslogSeverity(null)).toBe("unknown");
-    expect(syslogSeverity(9)).toBe("unknown");
+    expect(formatDateTime(value)).toMatch(/^19 dic \d{2}:00:00$/);
   });
 });

@@ -1,7 +1,7 @@
 import { http, HttpResponse } from "msw";
 import { describe, expect, it } from "vitest";
 import { API, server, token } from "../test/server";
-import { ApiError, authFetch, unwrap } from "./client";
+import { ApiError, authFetch, describeError, unwrap } from "./client";
 import { Session } from "./session";
 
 const url = (path: string) => new URL(path, window.location.origin).toString();
@@ -98,5 +98,19 @@ describe("unwrap", () => {
       "Server Error",
     );
     expect(() => unwrap({ response: response(502) })).toThrow("request failed");
+  });
+});
+
+describe("describeError", () => {
+  it("explains each kind of failure in Spanish", () => {
+    expect(describeError(new TypeError("Failed to fetch"))).toBe(
+      "no se puede conectar con el servidor",
+    );
+    expect(describeError(new ApiError(401, "x"))).toBe("la sesión expiró, vuelve a iniciar sesión");
+    expect(describeError(new ApiError(403, "x"))).toBe("no tienes permiso para ver esto");
+    expect(describeError(new ApiError(404, "x"))).toBe("no se encontró");
+    expect(describeError(new ApiError(429, "x"))).toBe("demasiadas solicitudes, espera un momento");
+    expect(describeError(new ApiError(503, "x"))).toBe("el servidor no está disponible");
+    expect(describeError(new ApiError(422, "x"))).toBe("la solicitud no es válida");
   });
 });

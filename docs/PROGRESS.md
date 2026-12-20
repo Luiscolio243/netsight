@@ -53,6 +53,11 @@ All accepted on 2026-12-18 and recorded in [`docs/adr/`](adr/README.md):
   ADR-0011 Parquet archival deferred to Phase 5 · ADR-0012 JWT access token in memory,
   refresh token in an HttpOnly cookie (2026-12-20).
 - Repo root is this folder (`Monitoreo/`); the GitHub repository will be named `netsight`.
+- **Language (owner, 2026-12-20):** everything an operator reads is in Spanish (`es-MX`):
+  the dashboard, the summaries the system writes for anomalies and, in Phase 4, alert
+  messages. Code, identifiers, logs, commits, README and ADRs stay in English
+  (CLAUDE.md). API codes (`link_down`, `cpu_pct`, …) are translated in one place,
+  `frontend/src/lib/labels.ts`; device syslog text is shown as the device sends it.
 
 Still open (owner):
 
@@ -73,8 +78,8 @@ Still open (owner):
 | Injected link-down → visible in TimescaleDB | report | 10–14 s (bounded by the 15 s SNMP interval) | Phase 1–2 integration test |
 | API latency, dashboard requests (p95, sequential, local) | report | 15–19 ms for lists and detail; metrics 26–60 ms depending on range (1 h raw 31 ms, 7 d 5-minute 60 ms) ([details](benchmarks/README.md#api-and-live-feed-phase-2-local)) | Phase 2 `make bench-api` |
 | Live push lag, Redis entry → WebSocket client | report | p50 2.1 ms · p95 4.4 ms (10 devices, 60 s); 2–4 ms through nginx | Phase 2 benchmark + integration test |
-| Dashboard bundle (gzip) | report | 98 kB initial (login, overview) + 174 kB device page with ECharts, loaded on demand | Phase 2 build |
-| Test coverage | ≥ 70% `backend/` | Python: backend 97%, overall 93% (214 tests); frontend 97% statements, 87% branches (72 Vitest tests); 8 compose integration tests | Phase 2 |
+| Dashboard bundle (gzip) | report | 99 kB initial (login, overview) + 174 kB device page with ECharts, loaded on demand | Phase 2 build |
+| Test coverage | ≥ 70% `backend/` | Python: backend 97%, overall 93% (214 tests); frontend 97.6% statements, 87.9% branches (80 Vitest tests); 8 compose integration tests | Phase 2 |
 
 ## Session log
 
@@ -185,6 +190,9 @@ Decisions taken during the phase:
 - The device page is code-split so login and the overview load without ECharts.
 - Blank secrets passed by compose (`VAR: ${VAR:-}`) count as unset (bug found when the
   API first started in compose).
+- After the owner's review the dashboard was translated to Spanish (see Decisions →
+  Language), including ECharts month names and 24-hour times; demo anomaly summaries
+  are written in Spanish too. Cost: +1 kB gzip.
 
 Pending / known limitations:
 

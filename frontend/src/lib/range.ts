@@ -3,11 +3,11 @@ const HOUR = 60 * MINUTE;
 const DAY = 24 * HOUR;
 
 export const RANGES = [
-  { key: "1h", label: "1 hour", span: HOUR },
-  { key: "6h", label: "6 hours", span: 6 * HOUR },
-  { key: "24h", label: "24 hours", span: DAY },
-  { key: "7d", label: "7 days", span: 7 * DAY },
-  { key: "30d", label: "30 days", span: 30 * DAY },
+  { key: "1h", label: "Última hora", span: HOUR },
+  { key: "6h", label: "Últimas 6 horas", span: 6 * HOUR },
+  { key: "24h", label: "Últimas 24 horas", span: DAY },
+  { key: "7d", label: "Últimos 7 días", span: 7 * DAY },
+  { key: "30d", label: "Últimos 30 días", span: 30 * DAY },
 ] as const;
 
 export type RangeKey = (typeof RANGES)[number]["key"];

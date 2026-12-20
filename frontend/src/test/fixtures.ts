@@ -138,7 +138,7 @@ export function anomaly(overrides: Partial<AnomalyOut> = {}): AnomalyOut {
     started_at: iso(-600),
     ended_at: iso(-300),
     detected_at: iso(-600),
-    summary: "Link down on Te0/0/1",
+    summary: "Caída de enlace en Te0/0/1",
     details: {},
     ...overrides,
   };

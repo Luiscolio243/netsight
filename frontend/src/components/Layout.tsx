@@ -1,5 +1,6 @@
 import { Link, Outlet } from "react-router";
 import { useAuth } from "../auth/context";
+import { ROLE_LABEL } from "../lib/labels";
 import styles from "./Layout.module.css";
 
 export function Layout() {
@@ -14,7 +15,7 @@ export function Layout() {
         {state.user && (
           <div className={styles.user}>
             <span>
-              {state.user.username} <span className="muted">({state.user.role})</span>
+              {state.user.username} <span className="muted">({ROLE_LABEL[state.user.role]})</span>
             </span>
             <button
               type="button"
@@ -23,7 +24,7 @@ export function Layout() {
                 void logout();
               }}
             >
-              Sign out
+              Cerrar sesión
             </button>
           </div>
         )}

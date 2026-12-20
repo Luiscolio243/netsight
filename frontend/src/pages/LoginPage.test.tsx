@@ -9,9 +9,9 @@ vi.mock("../components/EChart", () => ({ EChart: () => null }));
 
 async function signIn(password = "netsight") {
   const user = userEvent.setup();
-  await user.type(await screen.findByLabelText("Username"), " admin ");
-  await user.type(screen.getByLabelText("Password"), password);
-  await user.click(screen.getByRole("button", { name: "Sign in" }));
+  await user.type(await screen.findByLabelText("Usuario"), " admin ");
+  await user.type(screen.getByLabelText("Contraseña"), password);
+  await user.click(screen.getByRole("button", { name: "Iniciar sesión" }));
 }
 
 describe("login", () => {
@@ -40,38 +40,49 @@ describe("login", () => {
     server.use(http.post(`${API}/auth/login`, () => new HttpResponse(null, { status: 401 })));
     renderApp("/login");
     await signIn("wrong-password");
-    expect(await screen.findByRole("alert")).toHaveTextContent("Wrong username or password.");
-    expect(screen.getByRole("button", { name: "Sign in" })).toBeEnabled();
+    expect(await screen.findByRole("alert")).toHaveTextContent("Usuario o contraseña incorrectos.");
+    expect(screen.getByRole("button", { name: "Iniciar sesión" })).toBeEnabled();
   });
 
   it("explains throttling", async () => {
     server.use(http.post(`${API}/auth/login`, () => new HttpResponse(null, { status: 429 })));
     renderApp("/login");
     await signIn();
-    expect(await screen.findByRole("alert")).toHaveTextContent("Too many failed attempts");
+    expect(await screen.findByRole("alert")).toHaveTextContent("Demasiados intentos fallidos");
+  });
+
+  it("reports a server failure", async () => {
+    server.use(http.post(`${API}/auth/login`, () => new HttpResponse(null, { status: 503 })));
+    renderApp("/login");
+    await signIn();
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "No se pudo iniciar sesión: el servidor no está disponible.",
+    );
   });
 
   it("reports an unreachable server", async () => {
     server.use(http.post(`${API}/auth/login`, () => HttpResponse.error()));
     renderApp("/login");
     await signIn();
-    expect(await screen.findByRole("alert")).toHaveTextContent("Cannot reach the server.");
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "No se puede conectar con el servidor.",
+    );
   });
 });
 
 describe("session restore", () => {
   it("restores the session from the refresh cookie", async () => {
     renderApp("/login");
-    expect(await screen.findByRole("heading", { name: "Devices" })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "Dispositivos" })).toBeInTheDocument();
     expect(screen.getByText("admin")).toBeInTheDocument();
   });
 
   it("signs out", async () => {
     renderApp("/");
     const user = userEvent.setup();
-    await user.click(await screen.findByRole("button", { name: "Sign out" }));
+    await user.click(await screen.findByRole("button", { name: "Cerrar sesión" }));
     server.use(http.post(`${API}/auth/refresh`, () => new HttpResponse(null, { status: 401 })));
-    expect(await screen.findByRole("button", { name: "Sign in" })).toBeInTheDocument();
+    expect(await screen.findByRole("button", { name: "Iniciar sesión" })).toBeInTheDocument();
   });
 
   it("logs out when the session expires", async () => {
@@ -87,6 +98,6 @@ describe("session restore", () => {
       ),
     );
     renderApp("/");
-    expect(await screen.findByRole("button", { name: "Sign in" })).toBeInTheDocument();
+    expect(await screen.findByRole("button", { name: "Iniciar sesión" })).toBeInTheDocument();
   });
 });

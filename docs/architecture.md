@@ -31,7 +31,7 @@
 flowchart LR
     subgraph edge["Edge: Docker or Raspberry Pi (arm64)"]
         dev["Real network devices"]
-        sim["Device simulator<br/>SNMP agent, syslog sender,<br/>TCP echo, fault injection"]
+        sim["Device simulator<br/>SNMP agent, syslog sender,<br/>UDP echo, fault injection"]
         agent["netsight-agent<br/>SNMP poller, ICMP/TCP prober,<br/>syslog listener"]
     end
 
@@ -82,7 +82,7 @@ bus → detector → alerter → notifier.
 |---|---|---|---|
 | `netsight-agent` | `collectors/` | Docker, Raspberry Pi (arm64) | One asyncio process with pluggable collectors (SNMP poller, ICMP/TCP prober, UDP syslog listener). YAML config validated with Pydantic. Computes rates from counters at the edge (handles Counter64 wrap and device reboots via `sysUpTime`). Bounded in-memory buffer when the bus is unreachable. |
 | `netsight-simulator` | `collectors/` | Docker (dev/demo only) | Virtual devices with daily traffic pattern + noise and injectable faults. Speaks real protocols (see §6). Writes a ground-truth fault log used to measure detection delay. |
-| `ingest-writer` | `backend/` | Docker | Consumes `metrics.v1` / `syslog.v1`, batches rows and writes to TimescaleDB with `COPY` (asyncpg). Idempotent on `(series_id, ts)`. |
+| `ingest-writer` | `backend/` | Docker | Consumes `metrics.v1` / `inventory.v1` / `syslog.v1` and writes to TimescaleDB with set-based `INSERT ... SELECT unnest(...) ON CONFLICT DO NOTHING` (asyncpg). Idempotent on `(series_id, ts)`. |
 | `detector` | `backend/` (uses `ml/`) | Docker (never on the Pi) | Keeps a per-series ring buffer, computes the **same** features as offline training (imported from `netsight_ml`), scores, applies hysteresis to open/update/close anomaly events, publishes to `anomalies.v1`. Measures inference latency. |
 | `alerter` | `backend/` | Docker | Rule engine (scope, severity, min duration), dedup key + cooldown, renders a PNG chart, adds nearby syslog lines as context, sends via Telegram / SMTP. Measures alert latency. |
 | `api` | `backend/` | Docker | FastAPI: JWT auth, REST (pagination + filters), WebSocket live feed (tails the streams without a consumer group so every API replica sees every message). |
@@ -121,35 +121,45 @@ class MessageBus(Protocol):
 
 ## 5. Storage (TimescaleDB)
 
-*(proposed — finalised in Phase 1)*
+*(implemented in Phase 1: `backend/src/netsight_backend/db/migrations/versions/0001_initial_schema.py`)*
 
-- **Narrow sample table with a series dictionary**: `series(id, device_id, interface_id?,
-  metric, unit)` and hypertable `samples(ts timestamptz, series_id int, value double
+- **Narrow sample table with a series dictionary**: `series(id, device_id,
+  interface_id?, metric)` with `UNIQUE NULLS NOT DISTINCT (device_id, interface_id,
+  metric)`, and hypertable `samples(series_id int, ts timestamptz, value double
   precision)`, primary key `(series_id, ts)`. Small rows, any metric without schema
-  changes, natural fit for per-series models.
+  changes, natural fit for per-series models. Units are derived from the metric name
+  (`netsight_common.metrics.UNITS`), not stored per row. No foreign key from `samples`
+  to `series` (it would cost a lookup per inserted row).
 - Chunk interval 1 day; compression after 3 days (`segmentby series_id`,
   `orderby ts DESC`); raw retention 30 days.
-- Continuous aggregates `samples_5m` and `samples_1h` (avg/min/max/count), retention
-  180 days and 2 years. The API picks the resolution from the requested range
-  (≤ 6 h raw, ≤ 7 d 5-minute, otherwise 1-hour).
-- `syslog_events` hypertable (ts, device, facility, severity, app, message), 30 days.
-- Relational tables: `devices`, `interfaces`, `users`, `anomalies`, `alert_rules`,
-  `alerts`, `notifications`.
-- Migrations with Alembic; Timescale-specific DDL (hypertables, policies, aggregates)
-  as explicit SQL inside migrations.
+- Real-time continuous aggregates `samples_5m` (from raw) and `samples_1h` (hierarchical,
+  from `samples_5m`) with avg/min/max/sum/count; retention 180 days and 2 years. Their
+  refresh window starts 8 days back so a backfill is materialised too. The API will pick
+  the resolution from the requested range (≤ 6 h raw, ≤ 7 d 5-minute, otherwise 1-hour).
+- `syslog_events` hypertable (ts, received_at, device, agent, source IP, facility,
+  severity, app, message), 7-day chunks, compressed after 7 days, 30 days retention.
+- Relational tables: `devices`, `interfaces`, `series` (Phase 1); `users`, `anomalies`,
+  `alert_rules`, `alerts`, `notifications` come with Phases 2–4.
+- Migrations with Alembic (async engine); Timescale-specific DDL (hypertables, policies,
+  aggregates) as explicit SQL inside migrations. `netsight-migrate` waits for the
+  database and upgrades to head; it runs as a one-shot compose service.
+- **Write path:** set-based `INSERT ... SELECT unnest(...) ON CONFLICT DO NOTHING`, so a
+  redelivered batch is harmless. Device/interface/series ids are cached in the writer
+  and expire every 10 minutes, so deleted devices never receive rows under stale ids.
 - **AWS (Phase 5):** self-managed `timescale/timescaledb` on EC2 + EBS gp3, **not RDS**
   (RDS does not support the TimescaleDB extension) — ADR-0002.
 
 ## 6. Device simulator
 
-*(proposed)* The simulator exercises the **real** agent code paths:
+The simulator exercises the **real** agent code paths:
 
 - An SNMP agent (pysnmp command responder, v2c and v3) serving IF-MIB,
   HOST-RESOURCES-MIB and SNMPv2-MIB values for N virtual devices. Counters are the
   integral of the simulated rate, so the agent's rate/wrap logic is tested for real.
 - Syslog messages over UDP (e.g. `LINK-3-UPDOWN` during flapping).
-- A TCP echo endpoint per virtual device with injected delay / drops, so the prober
-  measures latency and loss end to end. (ICMP cannot be faked without `tc netem`;
+- A UDP echo endpoint per virtual device (RFC 862) with injected delay / drops, so the
+  prober measures latency and loss end to end (a TCP handshake is answered by the
+  kernel, so delay and loss could not be injected into it). (ICMP cannot be faked without `tc netem`;
   ICMP stays supported for real devices.)
 - Faults: link down, saturation, packet loss, flapping, gradual degradation —
   scheduled from a seed and also triggerable through a small HTTP control API

@@ -1,0 +1,7 @@
+# Entry point so that `docker compose up` works from the repository root.
+# The stack itself is defined in deploy/compose.yaml.
+name: netsight
+
+include:
+  - path: deploy/compose.yaml
+    project_directory: deploy

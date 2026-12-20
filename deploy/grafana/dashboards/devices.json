@@ -1,0 +1,73 @@
+{
+  "uid": "netsight-devices",
+  "title": "NetSight / Devices",
+  "description": "Device metrics and syslog straight from TimescaleDB (the dashboard of Phase 2 replaces this view).",
+  "tags": ["netsight"],
+  "schemaVersion": 39,
+  "version": 1,
+  "editable": false,
+  "refresh": "30s",
+  "time": {"from": "now-6h", "to": "now"},
+  "templating": {
+    "list": [
+      {
+        "name": "device", "label": "Device", "type": "query",
+        "datasource": {"type": "grafana-postgresql-datasource", "uid": "timescaledb"},
+        "query": "SELECT name FROM devices ORDER BY name",
+        "refresh": 1, "includeAll": false, "multi": false
+      }
+    ]
+  },
+  "panels": [
+    {
+      "id": 1, "type": "timeseries", "title": "Traffic in (bps) by interface",
+      "gridPos": {"x": 0, "y": 0, "w": 12, "h": 8},
+      "datasource": {"type": "grafana-postgresql-datasource", "uid": "timescaledb"},
+      "targets": [{"refId": "A", "format": "time_series", "rawQuery": true, "editorMode": "code",
+        "rawSql": "SELECT $__timeGroupAlias(s.ts, $__interval), i.name AS metric, avg(s.value) AS value\nFROM samples s\nJOIN series se ON se.id = s.series_id\nJOIN interfaces i ON i.id = se.interface_id\nJOIN devices d ON d.id = se.device_id\nWHERE d.name = '$device' AND se.metric = 'if_in_bps' AND $__timeFilter(s.ts)\nGROUP BY 1, 2 ORDER BY 1"}],
+      "fieldConfig": {"defaults": {"unit": "bps"}}
+    },
+    {
+      "id": 2, "type": "timeseries", "title": "Traffic out (bps) by interface",
+      "gridPos": {"x": 12, "y": 0, "w": 12, "h": 8},
+      "datasource": {"type": "grafana-postgresql-datasource", "uid": "timescaledb"},
+      "targets": [{"refId": "A", "format": "time_series", "rawQuery": true, "editorMode": "code",
+        "rawSql": "SELECT $__timeGroupAlias(s.ts, $__interval), i.name AS metric, avg(s.value) AS value\nFROM samples s\nJOIN series se ON se.id = s.series_id\nJOIN interfaces i ON i.id = se.interface_id\nJOIN devices d ON d.id = se.device_id\nWHERE d.name = '$device' AND se.metric = 'if_out_bps' AND $__timeFilter(s.ts)\nGROUP BY 1, 2 ORDER BY 1"}],
+      "fieldConfig": {"defaults": {"unit": "bps"}}
+    },
+    {
+      "id": 3, "type": "timeseries", "title": "CPU and memory (%)",
+      "gridPos": {"x": 0, "y": 8, "w": 12, "h": 8},
+      "datasource": {"type": "grafana-postgresql-datasource", "uid": "timescaledb"},
+      "targets": [{"refId": "A", "format": "time_series", "rawQuery": true, "editorMode": "code",
+        "rawSql": "SELECT $__timeGroupAlias(s.ts, $__interval), se.metric AS metric, avg(s.value) AS value\nFROM samples s\nJOIN series se ON se.id = s.series_id\nJOIN devices d ON d.id = se.device_id\nWHERE d.name = '$device' AND se.metric IN ('cpu_pct', 'mem_used_pct') AND $__timeFilter(s.ts)\nGROUP BY 1, 2 ORDER BY 1"}],
+      "fieldConfig": {"defaults": {"unit": "percent", "min": 0, "max": 100}}
+    },
+    {
+      "id": 4, "type": "timeseries", "title": "Probe RTT (ms) and loss (%)",
+      "gridPos": {"x": 12, "y": 8, "w": 12, "h": 8},
+      "datasource": {"type": "grafana-postgresql-datasource", "uid": "timescaledb"},
+      "targets": [{"refId": "A", "format": "time_series", "rawQuery": true, "editorMode": "code",
+        "rawSql": "SELECT $__timeGroupAlias(s.ts, $__interval), se.metric AS metric, avg(s.value) AS value\nFROM samples s\nJOIN series se ON se.id = s.series_id\nJOIN devices d ON d.id = se.device_id\nWHERE d.name = '$device' AND se.metric IN ('probe_rtt_ms', 'probe_loss_pct') AND $__timeFilter(s.ts)\nGROUP BY 1, 2 ORDER BY 1"}],
+      "fieldConfig": {"defaults": {"unit": "short"},
+        "overrides": [{"matcher": {"id": "byName", "options": "probe_loss_pct"}, "properties": [{"id": "custom.axisPlacement", "value": "right"}, {"id": "unit", "value": "percent"}]}]}
+    },
+    {
+      "id": 5, "type": "state-timeline", "title": "Interface operational status",
+      "gridPos": {"x": 0, "y": 16, "w": 24, "h": 6},
+      "datasource": {"type": "grafana-postgresql-datasource", "uid": "timescaledb"},
+      "targets": [{"refId": "A", "format": "time_series", "rawQuery": true, "editorMode": "code",
+        "rawSql": "SELECT $__timeGroupAlias(s.ts, $__interval), i.name AS metric, min(s.value) AS value\nFROM samples s\nJOIN series se ON se.id = s.series_id\nJOIN interfaces i ON i.id = se.interface_id\nJOIN devices d ON d.id = se.device_id\nWHERE d.name = '$device' AND se.metric = 'if_oper_up' AND $__timeFilter(s.ts)\nGROUP BY 1, 2 ORDER BY 1"}],
+      "fieldConfig": {"defaults": {
+        "mappings": [{"type": "value", "options": {"0": {"text": "down", "color": "red"}, "1": {"text": "up", "color": "green"}}}],
+        "thresholds": {"mode": "absolute", "steps": [{"color": "red", "value": null}, {"color": "green", "value": 1}]}}}
+    },
+    {
+      "id": 6, "type": "table", "title": "Syslog",
+      "gridPos": {"x": 0, "y": 22, "w": 24, "h": 9},
+      "datasource": {"type": "grafana-postgresql-datasource", "uid": "timescaledb"},
+      "targets": [{"refId": "A", "format": "table", "rawQuery": true, "editorMode": "code",
+        "rawSql": "SELECT e.ts AS time, e.severity, e.app, e.message\nFROM syslog_events e\nJOIN devices d ON d.id = e.device_id\nWHERE d.name = '$device' AND $__timeFilter(e.ts)\nORDER BY e.ts DESC\nLIMIT 200"}]
+    }
+  ]
+}

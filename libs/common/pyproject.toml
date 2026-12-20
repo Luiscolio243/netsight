@@ -1,0 +1,15 @@
+[project]
+name = "netsight-common"
+version = "0.1.0"
+description = "NetSight shared code: message schemas, message bus, logging and synthetic network models"
+requires-python = ">=3.12,<3.13"
+dependencies = [
+    "prometheus-client>=0.21",
+    "pydantic>=2.10",
+    "redis>=5.2",
+    "structlog>=24.4",
+]
+
+[build-system]
+requires = ["uv_build>=0.14.0,<0.15"]
+build-backend = "uv_build"

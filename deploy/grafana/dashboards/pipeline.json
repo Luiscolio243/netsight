@@ -1,0 +1,97 @@
+{
+  "uid": "netsight-pipeline",
+  "title": "NetSight / Pipeline",
+  "description": "Health of the ingestion pipeline itself: agent -> Redis Streams -> writer -> TimescaleDB.",
+  "tags": ["netsight"],
+  "schemaVersion": 39,
+  "version": 1,
+  "editable": false,
+  "refresh": "10s",
+  "time": {"from": "now-30m", "to": "now"},
+  "panels": [
+    {
+      "id": 1, "type": "stat", "title": "Samples written / min",
+      "gridPos": {"x": 0, "y": 0, "w": 6, "h": 4},
+      "datasource": {"type": "prometheus", "uid": "prometheus"},
+      "targets": [{"refId": "A", "expr": "sum(rate(netsight_writer_rows_total{table=\"samples\",result=\"inserted\"}[1m])) * 60"}],
+      "fieldConfig": {"defaults": {"unit": "short", "decimals": 0}}
+    },
+    {
+      "id": 2, "type": "stat", "title": "Ingest latency p95 (bus entry -> commit)",
+      "gridPos": {"x": 6, "y": 0, "w": 6, "h": 4},
+      "datasource": {"type": "prometheus", "uid": "prometheus"},
+      "targets": [{"refId": "A", "expr": "histogram_quantile(0.95, sum by (le) (rate(netsight_writer_ingest_latency_seconds_bucket{topic=\"metrics.v1\"}[5m])))"}],
+      "fieldConfig": {"defaults": {"unit": "s", "decimals": 3}}
+    },
+    {
+      "id": 3, "type": "stat", "title": "Consumer lag (messages)",
+      "gridPos": {"x": 12, "y": 0, "w": 6, "h": 4},
+      "datasource": {"type": "prometheus", "uid": "prometheus"},
+      "targets": [{"refId": "A", "expr": "sum(netsight_bus_consumer_lag{group=\"writer\"})"}],
+      "fieldConfig": {"defaults": {"unit": "short", "thresholds": {"mode": "absolute", "steps": [{"color": "green", "value": null}, {"color": "orange", "value": 1000}, {"color": "red", "value": 10000}]}}}
+    },
+    {
+      "id": 4, "type": "stat", "title": "Dead-lettered (total)",
+      "gridPos": {"x": 18, "y": 0, "w": 6, "h": 4},
+      "datasource": {"type": "prometheus", "uid": "prometheus"},
+      "targets": [{"refId": "A", "expr": "sum(netsight_bus_dead_lettered_total) or vector(0)"}],
+      "fieldConfig": {"defaults": {"unit": "short", "thresholds": {"mode": "absolute", "steps": [{"color": "green", "value": null}, {"color": "red", "value": 1}]}}}
+    },
+    {
+      "id": 5, "type": "timeseries", "title": "Rows written / s",
+      "gridPos": {"x": 0, "y": 4, "w": 12, "h": 8},
+      "datasource": {"type": "prometheus", "uid": "prometheus"},
+      "targets": [{"refId": "A", "expr": "sum by (table, result) (rate(netsight_writer_rows_total[1m]))", "legendFormat": "{{table}} {{result}}"}],
+      "fieldConfig": {"defaults": {"unit": "short"}}
+    },
+    {
+      "id": 6, "type": "timeseries", "title": "Ingest latency (bus entry -> commit)",
+      "gridPos": {"x": 12, "y": 4, "w": 12, "h": 8},
+      "datasource": {"type": "prometheus", "uid": "prometheus"},
+      "targets": [
+        {"refId": "A", "expr": "histogram_quantile(0.50, sum by (le) (rate(netsight_writer_ingest_latency_seconds_bucket{topic=\"metrics.v1\"}[2m])))", "legendFormat": "p50"},
+        {"refId": "B", "expr": "histogram_quantile(0.95, sum by (le) (rate(netsight_writer_ingest_latency_seconds_bucket{topic=\"metrics.v1\"}[2m])))", "legendFormat": "p95"},
+        {"refId": "C", "expr": "histogram_quantile(0.99, sum by (le) (rate(netsight_writer_ingest_latency_seconds_bucket{topic=\"metrics.v1\"}[2m])))", "legendFormat": "p99"}
+      ],
+      "fieldConfig": {"defaults": {"unit": "s"}}
+    },
+    {
+      "id": 7, "type": "timeseries", "title": "SNMP polls / s by result",
+      "gridPos": {"x": 0, "y": 12, "w": 8, "h": 8},
+      "datasource": {"type": "prometheus", "uid": "prometheus"},
+      "targets": [{"refId": "A", "expr": "sum by (result) (rate(netsight_agent_snmp_polls_total[1m]))", "legendFormat": "{{result}}"}],
+      "fieldConfig": {"defaults": {"unit": "short"}}
+    },
+    {
+      "id": 8, "type": "timeseries", "title": "Agent buffer and drops",
+      "gridPos": {"x": 8, "y": 12, "w": 8, "h": 8},
+      "datasource": {"type": "prometheus", "uid": "prometheus"},
+      "targets": [
+        {"refId": "A", "expr": "sum(netsight_agent_buffered_messages)", "legendFormat": "buffered"},
+        {"refId": "B", "expr": "sum(increase(netsight_agent_dropped_total[5m]))", "legendFormat": "dropped (5m)"}
+      ],
+      "fieldConfig": {"defaults": {"unit": "short"}}
+    },
+    {
+      "id": 9, "type": "timeseries", "title": "Sample age at commit (collection -> commit)",
+      "gridPos": {"x": 16, "y": 12, "w": 8, "h": 8},
+      "datasource": {"type": "prometheus", "uid": "prometheus"},
+      "targets": [{"refId": "A", "expr": "histogram_quantile(0.95, sum by (le) (rate(netsight_writer_sample_age_seconds_bucket[5m])))", "legendFormat": "p95"}],
+      "fieldConfig": {"defaults": {"unit": "s"}}
+    },
+    {
+      "id": 10, "type": "timeseries", "title": "Syslog messages / s by format",
+      "gridPos": {"x": 0, "y": 20, "w": 12, "h": 7},
+      "datasource": {"type": "prometheus", "uid": "prometheus"},
+      "targets": [{"refId": "A", "expr": "sum by (format) (rate(netsight_agent_syslog_received_total[5m]))", "legendFormat": "{{format}}"}],
+      "fieldConfig": {"defaults": {"unit": "short"}}
+    },
+    {
+      "id": 11, "type": "timeseries", "title": "Simulator: active faults",
+      "gridPos": {"x": 12, "y": 20, "w": 12, "h": 7},
+      "datasource": {"type": "prometheus", "uid": "prometheus"},
+      "targets": [{"refId": "A", "expr": "netsight_sim_active_faults", "legendFormat": "active faults"}],
+      "fieldConfig": {"defaults": {"unit": "short", "decimals": 0}}
+    }
+  ]
+}

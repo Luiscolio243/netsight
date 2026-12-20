@@ -146,3 +146,45 @@ async def test_memory_bus_trims_oldest_messages() -> None:
         b"2",
         b"3",
     ]
+
+
+async def test_tail_from_now_sees_only_new_messages(bus: MessageBus, topic: str) -> None:
+    await bus.publish(topic, b"old")
+    cursor, deliveries = await bus.tail(topic, "$", count=10, block_ms=10)
+    assert deliveries == []
+    await bus.publish_many(topic, [b"a", b"b"])
+    cursor, deliveries = await bus.tail(topic, cursor, count=10, block_ms=10)
+    assert [d.payload for d in deliveries] == [b"a", b"b"]
+    assert cursor == deliveries[-1].id
+    assert all(d.attempt == 1 and d.topic == topic for d in deliveries)
+
+
+async def test_tail_resumes_without_gaps_or_duplicates(bus: MessageBus, topic: str) -> None:
+    cursor, _ = await bus.tail(topic, "$", count=10, block_ms=10)
+    await bus.publish_many(topic, [b"1", b"2", b"3"])
+    cursor, first = await bus.tail(topic, cursor, count=2, block_ms=10)
+    await bus.publish(topic, b"4")
+    cursor, second = await bus.tail(topic, cursor, count=10, block_ms=10)
+    assert [d.payload for d in first + second] == [b"1", b"2", b"3", b"4"]
+    same_cursor, nothing = await bus.tail(topic, cursor, count=10, block_ms=10)
+    assert nothing == []
+    assert same_cursor == cursor
+
+
+async def test_tail_does_not_consume_for_groups(bus: MessageBus, topic: str) -> None:
+    await bus.ensure_group(topic, "g")
+    cursor, _ = await bus.tail(topic, "$", count=10, block_ms=10)
+    await bus.publish(topic, b"x")
+    _, tailed = await bus.tail(topic, cursor, count=10, block_ms=10)
+    _, tailed_again = await bus.tail(topic, cursor, count=10, block_ms=10)
+    grouped = await bus.read_group(topic, "g", "c1", count=10, block_ms=10)
+    assert [d.payload for d in tailed] == [d.payload for d in tailed_again] == [b"x"]
+    assert [d.payload for d in grouped] == [b"x"]
+
+
+async def test_tail_on_a_missing_topic_waits_and_returns_nothing(
+    bus: MessageBus, topic: str
+) -> None:
+    cursor, deliveries = await bus.tail(topic, "$", count=10, block_ms=20)
+    assert deliveries == []
+    assert cursor == "0-0"

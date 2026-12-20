@@ -170,6 +170,19 @@ async def test_control_api(simulator: Simulator) -> None:
     assert invalid.status_code == 422
 
 
+def test_fault_history_is_regenerated_from_the_schedule(tmp_path: Path) -> None:
+    sim = Simulator(_settings(tmp_path, faults_per_device_per_day=6))
+    client = TestClient(create_app(sim))
+    now = sim.faults.now()
+    history = client.get("/faults", params={"since": now - 3 * 86_400}).json()
+    assert len(history) > 10  # ~6 per device per day over 3 days
+    assert min(f["start"] for f in history) < now - 2 * 86_400
+    again = client.get("/faults", params={"since": now - 3 * 86_400}).json()
+    assert [f["id"] for f in again] == [f["id"] for f in history]
+    capped = client.get("/faults", params={"since": 0}).json()
+    assert min(f["end"] for f in capped) > now - 32 * 86_400
+
+
 async def test_agent_polls_the_live_simulator(tmp_path: Path, free_udp_port: int) -> None:
     settings = _settings(tmp_path, syslog_target=f"127.0.0.1:{free_udp_port}")
     sim = Simulator(settings)

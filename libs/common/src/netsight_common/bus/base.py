@@ -61,6 +61,17 @@ class MessageBus(Protocol):
         """Mark messages as processed by the group."""
         ...
 
+    async def tail(
+        self, topic: str, cursor: str, *, count: int, block_ms: int
+    ) -> tuple[str, list[Delivery]]:
+        """Read up to ``count`` messages after ``cursor``, without a consumer group.
+
+        Every reader sees every message and nothing is acknowledged: this is for live
+        views, not for processing. ``cursor="$"`` starts after the newest message present
+        now. Returns the cursor for the next call and the messages (``attempt`` is 1).
+        """
+        ...
+
     async def group_lag(self, topic: str, group: str) -> int | None:
         """Messages not yet delivered to the group, if the broker can tell."""
         ...

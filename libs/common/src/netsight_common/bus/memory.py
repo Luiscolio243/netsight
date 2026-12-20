@@ -7,6 +7,7 @@ processes.
 from __future__ import annotations
 
 import asyncio
+import bisect
 import time
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
@@ -157,6 +158,43 @@ class InMemoryBus:
         pending = self._stream(topic).groups[group].pending
         for message_id in ids:
             pending.pop(message_id, None)
+
+    async def tail(
+        self, topic: str, cursor: str, *, count: int, block_ms: int
+    ) -> tuple[str, list[Delivery]]:
+        stream = self._stream(topic)
+        if cursor == "$":
+            cursor = stream.entries[-1][0] if stream.entries else "0-0"
+        deadline = self._clock() + block_ms / 1000
+        while True:
+            batch = self._after(stream, cursor, count)
+            remaining = deadline - self._clock()
+            if batch or remaining <= 0:
+                break
+            async with self._changed:
+                try:
+                    await asyncio.wait_for(self._changed.wait(), timeout=remaining)
+                except TimeoutError:
+                    batch = self._after(stream, cursor, count)
+                    break
+        deliveries = [
+            Delivery(
+                id=message_id,
+                topic=topic,
+                payload=payload,
+                attempt=1,
+                ingested_at_ms=parse_stream_id(message_id)[0],
+            )
+            for message_id, payload in batch
+        ]
+        return (batch[-1][0] if batch else cursor), deliveries
+
+    @staticmethod
+    def _after(stream: _Stream, cursor: str, count: int) -> list[tuple[str, bytes]]:
+        start = bisect.bisect_right(
+            stream.entries, parse_stream_id(cursor), key=lambda entry: parse_stream_id(entry[0])
+        )
+        return stream.entries[start : start + count]
 
     async def group_lag(self, topic: str, group: str) -> int | None:
         stream = self._stream(topic)

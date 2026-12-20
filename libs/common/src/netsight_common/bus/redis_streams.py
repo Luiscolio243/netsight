@@ -113,6 +113,25 @@ class RedisStreamsBus:
         except RedisError as exc:
             raise BusError(str(exc)) from exc
 
+    async def tail(
+        self, topic: str, cursor: str, *, count: int, block_ms: int
+    ) -> tuple[str, list[Delivery]]:
+        try:
+            if cursor == "$":  # resolve now, so no message between two calls is missed
+                newest = cast("list[Any]", await self._redis.xrevrange(topic, count=1))
+                cursor = _text(newest[0][0]) if newest else "0-0"
+            response = await self._redis.xread(
+                {topic: cursor}, count=count, block=block_ms if block_ms > 0 else None
+            )
+        except RedisError as exc:
+            raise BusError(str(exc)) from exc
+        deliveries: list[Delivery] = []
+        for _stream, entries in cast("list[tuple[bytes, list[Any]]]", response or []):
+            if entries:
+                cursor = _text(entries[-1][0])
+            deliveries.extend(self._deliveries(topic, entries, attempts=None))
+        return cursor, deliveries
+
     async def group_lag(self, topic: str, group: str) -> int | None:
         try:
             groups = await self._redis.xinfo_groups(topic)

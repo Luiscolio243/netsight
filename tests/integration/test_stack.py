@@ -157,7 +157,13 @@ async def test_pipeline_metrics_are_scraped() -> None:
         targets: dict[str, Any] = (await client.get(f"{PROMETHEUS_URL}/api/v1/targets")).json()
     assert "netsight_writer_ingest_latency_seconds_bucket" in writer
     health = {t["labels"]["job"]: t["health"] for t in targets["data"]["activeTargets"]}
-    assert health == {"writer": "up", "agent": "up", "simulator": "up", "prometheus": "up"}
+    assert health == {
+        "writer": "up",
+        "agent": "up",
+        "simulator": "up",
+        "prometheus": "up",
+        "api": "up",
+    }
     dead = [
         line
         for line in writer.splitlines()

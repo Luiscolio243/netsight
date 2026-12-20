@@ -11,6 +11,8 @@ from netsight_collectors.simulator.faults import UnknownDeviceError
 from netsight_collectors.simulator.runtime import Simulator
 from netsight_common.synth import Fault, FaultKind
 
+MAX_HISTORY_S = 31 * 86_400.0
+
 
 class InterfaceView(BaseModel):
     name: str
@@ -86,12 +88,15 @@ def create_app(sim: Simulator) -> FastAPI:
     @app.get("/faults")
     async def faults(
         active: Annotated[bool, Query(description="Only faults active now")] = False,
-        since: Annotated[float | None, Query(description="Epoch seconds")] = None,
+        since: Annotated[
+            float | None, Query(description="Epoch seconds; at most 31 days back")
+        ] = None,
     ) -> list[Fault]:
         now = sim.faults.now()
         if active:
             return sim.faults.active(now)
-        start = since if since is not None else now - 86_400.0
+        start = max(since if since is not None else now - 86_400.0, now - MAX_HISTORY_S)
+        sim.faults.ensure_schedule(start, now)  # the schedule is deterministic per day
         return sim.faults.between(start, now + 86_400.0)
 
     @app.post("/faults", status_code=status.HTTP_201_CREATED)

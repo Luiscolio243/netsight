@@ -1,6 +1,6 @@
 # syntax=docker/dockerfile:1.7
 # Build context: repository root. One image for the backend services; the command picks
-# the service (netsight-migrate, netsight-writer, ...).
+# the service (netsight-migrate, netsight-writer, netsight-api, netsight-seed-demo).
 ARG PYTHON_IMAGE=python:3.12.16-slim-trixie
 
 FROM ghcr.io/astral-sh/uv:0.14.0 AS uv
@@ -30,5 +30,5 @@ ENV PATH="/opt/venv/bin:${PATH}" \
     PYTHONUNBUFFERED=1 \
     PYTHONDONTWRITEBYTECODE=1
 USER netsight
-EXPOSE 9103
+EXPOSE 8000 9103
 CMD ["netsight-writer"]

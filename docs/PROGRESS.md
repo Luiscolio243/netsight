@@ -5,8 +5,8 @@
 
 ## Current status
 
-- **Phase:** 1 — Ingestion — **closed** (2026-12-20), merged into `main`.
-- **Next:** Phase 2 — API & dashboard. Present a short plan and wait for the owner's
+- **Phase:** 2 — API & dashboard — **closed** (2026-12-20), merged into `main`.
+- **Next:** Phase 3 — Anomaly detection. Present a short plan and wait for the owner's
   go-ahead before writing code.
 
 ## Phase checklist
@@ -15,7 +15,7 @@ MVP
 
 - [x] Phase 0 — Environment & plan
 - [x] Phase 1 — Ingestion (collectors, simulator, bus, writer, syslog)
-- [ ] Phase 2 — API & dashboard
+- [x] Phase 2 — API & dashboard (REST + WebSocket API, JWT auth, React dashboard)
 - [ ] Phase 3 — Anomaly detection (baselines, Isolation Forest, event-level eval, NAB)
 - [ ] Phase 4 — Alerts (rules, dedup, cooldown, Telegram, email)
 - [ ] Phase 6 — Documentation (README, ADRs, demo script)
@@ -50,7 +50,8 @@ All accepted on 2026-12-18 and recorded in [`docs/adr/`](adr/README.md):
   ADR-0005 single edge agent, rates at the edge · ADR-0006 simulator with real protocols +
   direct mode · ADR-0007 uv workspace + `libs/common` · ADR-0008 detection independent
   from storage · ADR-0009 SMTP everywhere (Mailpit / SES) · ADR-0010 ECharts ·
-  ADR-0011 Parquet archival deferred to Phase 5.
+  ADR-0011 Parquet archival deferred to Phase 5 · ADR-0012 JWT access token in memory,
+  refresh token in an HttpOnly cookie (2026-12-20).
 - Repo root is this folder (`Monitoreo/`); the GitHub repository will be named `netsight`.
 
 Still open (owner):
@@ -69,8 +70,11 @@ Still open (owner):
 | Alert latency p95 | < 5 s | — | Phase 4 |
 | Max sustained ingestion (local, 1 writer) | ≥ 50,000 metrics/min | **~1.5 M samples/min**, p95 ingest latency 0.74 s ([details](benchmarks/README.md)) | Phase 1 local benchmark (2026-12-20); Phase 5 repeats on AWS |
 | Ingest latency at the simulated fleet's rate (bus entry → commit) | report | p50 7.6 ms · p95 15 ms · p99 20 ms (10 devices, ~1,780 samples/min) | Phase 1 |
-| Injected link-down → visible in TimescaleDB | report | 12–14 s (bounded by the 15 s SNMP interval) | Phase 1 integration test |
-| Test coverage | ≥ 70% `backend/` | backend 95%, overall 91% (140 tests) | Phase 1 |
+| Injected link-down → visible in TimescaleDB | report | 10–14 s (bounded by the 15 s SNMP interval) | Phase 1–2 integration test |
+| API latency, dashboard requests (p95, sequential, local) | report | 15–19 ms for lists and detail; metrics 26–60 ms depending on range (1 h raw 31 ms, 7 d 5-minute 60 ms) ([details](benchmarks/README.md#api-and-live-feed-phase-2-local)) | Phase 2 `make bench-api` |
+| Live push lag, Redis entry → WebSocket client | report | p50 2.1 ms · p95 4.4 ms (10 devices, 60 s); 2–4 ms through nginx | Phase 2 benchmark + integration test |
+| Dashboard bundle (gzip) | report | 98 kB initial (login, overview) + 174 kB device page with ECharts, loaded on demand | Phase 2 build |
+| Test coverage | ≥ 70% `backend/` | Python: backend 97%, overall 93% (214 tests); frontend 97% statements, 87% branches (72 Vitest tests); 8 compose integration tests | Phase 2 |
 
 ## Session log
 
@@ -131,3 +135,64 @@ Pending / known limitations:
 - Ingest latency grows with load (one writer, batches of 500 messages); add writer
   consumers if later phases need it.
 
+
+### 2026-12-20 — Phase 2 (API & dashboard)
+
+Done (branch `feat/phase-2-api-dashboard`, merged into `main`):
+
+- Database: migration 0002 with `users`, `anomalies`, `alerts` and the read-only role
+  `netsight_reader` (no access to `users`). `netsight-migrate` bootstraps the first admin
+  (`NETSIGHT_BOOTSTRAP_ADMIN_*`, never overwrites an existing user) and the Grafana login
+  role. Grafana now reads with that role.
+- `MessageBus.tail`: reads after a cursor without a consumer group (Redis `XREAD`,
+  in-memory equivalent), covered by the shared bus contract tests.
+- API (`netsight-api`, FastAPI, port 8000): auth (argon2id, JWT access 15 min + refresh
+  cookie 7 d with rotation, revocation via `token_version`, login throttling, ADR-0012);
+  devices with live status, device detail, metrics with automatic resolution and point
+  caps, anomalies, alerts, syslog, user administration; keyset pagination; `/healthz`,
+  `/readyz`, `/metrics/` (request latency per route, WebSocket clients, push latency,
+  drops). `WS /ws/live`: auth in the first message, per-device subscriptions, token
+  renewal on the socket, one bus reader per process, bounded per-client queues.
+- `netsight-seed-demo` / `make seed-demo-anomalies`: loads the simulator's fault
+  schedule as `ground_truth` anomalies (idempotent upsert); the simulator now rebuilds
+  its fault history for any window up to 31 days.
+- Dashboard (`frontend/`, port 8081): Vite 8, React 19, TypeScript strict (5.9 —
+  typescript-eslint and openapi-typescript do not support TS 7 yet), TanStack Query,
+  React Router 8, ECharts 6 (core + line chart only, lazy-loaded). Pages: login, device
+  overview (fleet tiles, inventory with search and status filter, recent anomalies),
+  device detail (ranges 1 h–30 d, interface selector, traffic / utilization / link
+  status / CPU+memory / latency / loss charts with shaded anomalies, live points for
+  raw ranges, a latest/min/max table under each chart, anomaly timeline, interfaces,
+  syslog). Light and dark themes from the OS setting; validated chart palette; status
+  colours always with icon + label. Types generated from the OpenAPI schema.
+- nginx (unprivileged) serves the build, proxies REST + WebSocket on the same origin and
+  sets CSP, `X-Frame-Options`, `nosniff` and cache headers.
+- Tests: API unit + database + WebSocket tests; Vitest with Testing Library and MSW
+  (REST and WebSocket mocked at the network level); 4 new compose integration tests
+  (dashboard headers, login → browse → refresh through nginx, live sample over the
+  WebSocket, read-only role cannot read `users` or delete). `make bench-api`.
+- CI: frontend job (lint, Prettier, types, tests with coverage thresholds, build,
+  bundle size in the job summary), OpenAPI/types drift check, `web` image in the
+  multi-arch matrix. Pre-commit runs Prettier, ESLint and `tsc` on frontend files.
+
+Decisions taken during the phase:
+
+- ADR-0012 (tokens). The WebSocket authenticates with its first message, never a URL
+  token.
+- Bucketed link status is shown as **availability %** (the average of a 0/1 series over
+  a bucket), not as up/down.
+- One chart per measure (never two y-axes); the In/Out and CPU/Memory pairs share a unit.
+- The device page is code-split so login and the overview load without ECharts.
+- Blank secrets passed by compose (`VAR: ${VAR:-}`) count as unset (bug found when the
+  API first started in compose).
+
+Pending / known limitations:
+
+- CI has still never run (no GitHub remote; visibility and license still open).
+- Without `NETSIGHT_JWT_SECRET` in `.env`, every API restart signs everyone out (a
+  random key is generated). Set it locally to keep sessions across `make up`.
+- Logout clears the browser's cookie but does not revoke the refresh token server-side
+  (see ADR-0012).
+- The 7 d / 30 d views show ~2 days of data on a fresh stack (backfill length).
+- `alerts` is empty until Phase 4; the dashboard does not show alerts yet.
+- Admin user management exists in the API only (no UI page); the dashboard is read-only.

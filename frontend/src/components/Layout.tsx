@@ -1,0 +1,36 @@
+import { Link, Outlet } from "react-router";
+import { useAuth } from "../auth/context";
+import styles from "./Layout.module.css";
+
+export function Layout() {
+  const { state, logout } = useAuth();
+  return (
+    <div className={styles.shell}>
+      <header className={styles.header}>
+        <Link to="/" className={styles.brand}>
+          <img src="/favicon.svg" alt="" width={22} height={22} />
+          NetSight
+        </Link>
+        {state.user && (
+          <div className={styles.user}>
+            <span>
+              {state.user.username} <span className="muted">({state.user.role})</span>
+            </span>
+            <button
+              type="button"
+              className={styles.logout}
+              onClick={() => {
+                void logout();
+              }}
+            >
+              Sign out
+            </button>
+          </div>
+        )}
+      </header>
+      <main className={styles.main}>
+        <Outlet />
+      </main>
+    </div>
+  );
+}

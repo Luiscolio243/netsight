@@ -21,7 +21,7 @@ from netsight_backend.ingest.store import IngestStore
 from netsight_backend.settings import DatabaseSettings
 
 ADMIN_URL = os.environ.get("NETSIGHT_TEST_DATABASE_URL")
-TABLES = "syslog_events, samples, series, interfaces, devices"
+TABLES = "alerts, anomalies, users, syslog_events, samples, series, interfaces, devices"
 
 
 def with_database(url: str, name: str) -> str:

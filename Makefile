@@ -6,7 +6,8 @@ COMPOSE ?= docker compose
 
 .DEFAULT_GOAL := help
 .PHONY: help install lint fmt typecheck test cov cov-backend test-integration check \
-        up down clean logs ps migrate bench-ingest agent-config
+        up down clean logs ps migrate bench-ingest bench-api agent-config seed-demo-anomalies \
+        api-types web-install web-dev web-test web-lint
 
 help: ## List the available targets
 	@$(UV) run python scripts/make_help.py Makefile
@@ -61,5 +62,28 @@ migrate: ## Apply database migrations inside the stack
 bench-ingest: ## Measure the maximum sustained ingestion rate (stack must be up)
 	$(UV) run python scripts/bench_ingest.py
 
+bench-api: ## Measure API latency and live push lag (stack must be up)
+	$(UV) run python scripts/bench_api.py
+
+seed-demo-anomalies: ## Load the simulator's faults as ground-truth anomalies (demo only)
+	$(COMPOSE) run --rm --no-deps api netsight-seed-demo
+
 agent-config: ## Regenerate the agent config for the simulated fleet
 	$(UV) run netsight-simulator agent-config --output deploy/config/agent.sim.yaml
+
+api-types: ## Regenerate the OpenAPI schema and the frontend's TypeScript types
+	$(UV) run python scripts/export_openapi.py frontend/openapi.json
+	npm --prefix frontend run api-types
+
+web-install: ## Install the frontend dependencies (npm ci)
+	npm --prefix frontend ci
+
+web-dev: ## Frontend dev server on http://localhost:5173 (proxies /api to the API on :8000)
+	npm --prefix frontend run dev
+
+web-test: ## Frontend unit tests (vitest)
+	npm --prefix frontend run test
+
+web-lint: ## Frontend lint, format check and type check
+	npm --prefix frontend run lint
+	npm --prefix frontend run typecheck

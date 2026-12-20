@@ -4,6 +4,7 @@ version = "0.1.0"
 description = "NetSight edge agent (SNMP, probes, syslog) and network device simulator"
 requires-python = ">=3.12,<3.13"
 dependencies = [
+    "cryptography>=44.0",  # SNMPv3 privacy (AES) in pysnmp
     "icmplib>=3.0",
     "netsight-common",
     "pydantic-settings>=2.6",

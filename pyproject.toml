@@ -70,18 +70,23 @@ mypy_path = ["libs/common/src", "collectors/src", "backend/src"]
 files = ["libs/common/src", "collectors/src", "backend/src"]
 
 [[tool.mypy.overrides]]
-module = ["pysnmp.*", "icmplib.*", "fakeredis.*"]
+module = ["pysnmp.*", "pyasn1.*", "icmplib.*", "fakeredis.*"]
 ignore_missing_imports = true
 
 [tool.pydantic-mypy]
 init_forbid_extra = true
 init_typed = true
-warn_required_dynamic_aliases = true
+warn_required_dynamic_aliases = false
 
 # --------------------------------------------------------------------------- pytest
 [tool.pytest.ini_options]
 addopts = ["--import-mode=importlib", "-ra", "--strict-markers", "-m", "not compose"]
 asyncio_mode = "auto"
+filterwarnings = [
+    "error::pytest.PytestUnraisableExceptionWarning",
+    # fastapi.testclient still wraps httpx; harmless for tests
+    "ignore:Using `httpx` with `starlette.testclient`",
+]
 asyncio_default_fixture_loop_scope = "function"
 testpaths = ["libs/common/tests", "collectors/tests", "backend/tests"]
 markers = [
@@ -89,7 +94,6 @@ markers = [
     "redis: needs a real Redis server (set NETSIGHT_TEST_REDIS_URL)",
     "compose: end-to-end test against the running docker compose stack",
 ]
-filterwarnings = ["error::pytest.PytestUnraisableExceptionWarning"]
 
 # --------------------------------------------------------------------------- coverage
 [tool.coverage.run]

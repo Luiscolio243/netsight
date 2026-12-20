@@ -151,10 +151,11 @@ async def load(
     duration_s: float,
     seed: int,
     stop: asyncio.Event | None = None,
+    name_prefix: str = "load",
 ) -> dict[str, float]:
     """Publish one batch per device every ``interval_s`` for ``duration_s`` seconds."""
     fleet = [
-        dataclasses.replace(spec, name=f"load-{spec.name}")
+        dataclasses.replace(spec, name=f"{name_prefix}-{spec.name}")
         for spec in make_fleet(devices, seed=seed, interfaces_per_device=interfaces)
     ]
     models = [DeviceModel(spec, seed=seed) for spec in fleet]
@@ -280,7 +281,7 @@ def main(argv: Sequence[str] | None = None) -> None:
         if args.output is None:
             sys.stdout.write(text)
         else:
-            args.output.write_text(text, encoding="utf-8")
+            args.output.write_text(text, encoding="utf-8", newline="\n")
         return
 
     configure_logging("simulator", settings.log_level, json=settings.log_json)

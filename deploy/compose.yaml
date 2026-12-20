@@ -99,6 +99,8 @@ services:
       NETSIGHT_DATABASE_URL: *database-url
       NETSIGHT_BUS_URL: redis://redis:6379/0
       NETSIGHT_LOG_LEVEL: ${LOG_LEVEL:-INFO}
+    ports:
+      - "127.0.0.1:${WRITER_METRICS_PORT:-9103}:9103"  # read by `make bench-ingest`
     depends_on:
       migrate:
         condition: service_completed_successfully
@@ -160,6 +162,8 @@ services:
         condition: service_healthy
       redis:
         condition: service_healthy
+      backfill:  # history first, then live data
+        condition: service_completed_successfully
     healthcheck:
       test: ["CMD", "python", "-c",
              "import urllib.request; urllib.request.urlopen('http://127.0.0.1:9101/metrics', timeout=3)"]

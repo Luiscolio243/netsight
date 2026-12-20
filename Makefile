@@ -38,7 +38,7 @@ cov-backend: ## Coverage gate for backend/ (>= 70 %)
 check: lint typecheck test ## Everything CI runs before building images
 
 test-integration: ## End-to-end test against the docker compose stack
-	$(UV) run pytest -m compose tests/integration -v
+	$(UV) run pytest -m compose tests/integration -v -s
 
 up: ## Build and start the full local stack
 	$(COMPOSE) up -d --build --wait

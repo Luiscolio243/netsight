@@ -53,9 +53,9 @@ ignore = [
 
 [tool.ruff.lint.per-file-ignores]
 "**/tests/**" = ["S101", "S105", "S106", "PLR0915", "ARG001", "ARG002"]
-"tests/**" = ["S101", "S603", "S607"]
+"tests/**" = ["S101", "S603", "S607", "T201"]  # integration tests report timings
 "scripts/**" = ["T201", "S603", "S607"]
-"backend/alembic/**" = ["E501"]
+"backend/src/netsight_backend/db/migrations/**" = ["E501"]
 
 [tool.ruff.lint.isort]
 known-first-party = ["netsight_common", "netsight_collectors", "netsight_backend"]
@@ -67,7 +67,7 @@ strict = true
 warn_unreachable = true
 plugins = ["pydantic.mypy"]
 mypy_path = ["libs/common/src", "collectors/src", "backend/src"]
-files = ["libs/common/src", "collectors/src", "backend/src"]
+files = ["libs/common/src", "collectors/src", "backend/src", "scripts"]
 
 [[tool.mypy.overrides]]
 module = ["pysnmp.*", "pyasn1.*", "icmplib.*", "fakeredis.*"]

@@ -205,3 +205,25 @@ async def test_writer_service_end_to_end(
     assert await connection.fetchval("SELECT count(*) FROM syslog_events") == 1
     assert len(bus.messages(dead_letter_topic(Topic.METRICS))) == 1
     assert latency_count() - before == 25
+
+
+async def test_cache_expiry_follows_deleted_devices(
+    database_url: str, connection: asyncpg.Connection
+) -> None:
+    clock = {"t": 0.0}
+    pool = await asyncpg.create_pool(database_url, min_size=1, max_size=1)
+    store = IngestStore(pool, cache_ttl_s=60, clock=lambda: clock["t"])
+    try:
+        await store.write_metrics([_batch("r1", T0)])
+        await connection.execute("DELETE FROM samples")
+        await connection.execute("DELETE FROM devices")  # cascades to series
+        clock["t"] = 61.0
+        await store.write_metrics([_batch("r1", T0 + timedelta(minutes=1))])
+    finally:
+        await pool.close()
+    orphans = await connection.fetchval(
+        "SELECT count(*) FROM samples s LEFT JOIN series se ON se.id = s.series_id "
+        "WHERE se.id IS NULL"
+    )
+    assert orphans == 0
+    assert await connection.fetchval("SELECT count(*) FROM samples") == 3

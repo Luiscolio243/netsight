@@ -33,7 +33,29 @@ from netsight_common.schemas import DeviceInventory, MetricBatch, SyslogBatch, T
 log = structlog.stdlib.get_logger(__name__)
 
 GROUP = "writer"
-_LATENCY_BUCKETS = (0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1, 2.5, 5, 10, 30, 60)
+# Fine-grained below 2 s so the benchmark can report p95 with useful resolution.
+_LATENCY_BUCKETS = (
+    0.005,
+    0.01,
+    0.02,
+    0.035,
+    0.05,
+    0.075,
+    0.1,
+    0.15,
+    0.2,
+    0.3,
+    0.5,
+    0.75,
+    1.0,
+    1.5,
+    2.0,
+    3.0,
+    5.0,
+    10.0,
+    30.0,
+    60.0,
+)
 
 ROWS = Counter("netsight_writer_rows_total", "Rows written", ["table", "result"])
 WRITE_SECONDS = Histogram(

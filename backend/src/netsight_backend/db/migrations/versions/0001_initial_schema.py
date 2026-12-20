@@ -6,7 +6,7 @@ Storage layout (ADR-0004): one narrow ``samples`` hypertable keyed by ``series_i
 relation            bucket      compressed   retention
 ==================  ==========  ===========  =========
 samples             raw         after 3 d    30 days
-samples_5m          5 minutes   -            90 days
+samples_5m          5 minutes   -            180 days
 samples_1h          1 hour      -            2 years
 syslog_events       raw         after 7 d    30 days
 ==================  ==========  ===========  =========
@@ -142,7 +142,7 @@ SELECT add_continuous_aggregate_policy('samples_5m',
     start_offset => INTERVAL '{ROLLUP_REFRESH_START}',
     end_offset => INTERVAL '5 minutes',
     schedule_interval => INTERVAL '1 minute');
-SELECT add_retention_policy('samples_5m', INTERVAL '90 days');
+SELECT add_retention_policy('samples_5m', INTERVAL '180 days');
 
 SELECT add_continuous_aggregate_policy('samples_1h',
     start_offset => INTERVAL '{ROLLUP_REFRESH_START}',

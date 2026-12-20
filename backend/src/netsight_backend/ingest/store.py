@@ -7,7 +7,8 @@ interface and series ids are cached in memory; unknown keys are created in bulk.
 
 from __future__ import annotations
 
-from collections.abc import Iterable, Sequence
+import time
+from collections.abc import Callable, Iterable, Sequence
 from dataclasses import dataclass
 from datetime import datetime
 from typing import Any
@@ -99,16 +100,37 @@ class WriteResult:
 
 
 class IngestStore:
-    def __init__(self, pool: asyncpg.Pool) -> None:
+    def __init__(
+        self,
+        pool: asyncpg.Pool,
+        *,
+        cache_ttl_s: float = 600.0,
+        clock: Callable[[], float] = time.monotonic,
+    ) -> None:
         self._pool = pool
         self._devices: dict[str, int] = {}
         self._interfaces: dict[tuple[int, str], int] = {}
         self._series: dict[SeriesKey, int] = {}
+        # Ids are cached, so a device deleted from the database would otherwise keep
+        # receiving rows under its old ids (samples has no foreign key, by design).
+        # Expiring the cache bounds that window.
+        self._cache_ttl_s = cache_ttl_s
+        self._clock = clock
+        self._cache_since = clock()
+
+    def _expire_cache(self) -> None:
+        if self._clock() - self._cache_since >= self._cache_ttl_s:
+            self._devices.clear()
+            self._interfaces.clear()
+            self._series.clear()
+            self._cache_since = self._clock()
 
     @classmethod
-    async def connect(cls, dsn: str, *, pool_size: int = 8) -> IngestStore:
+    async def connect(
+        cls, dsn: str, *, pool_size: int = 8, cache_ttl_s: float = 600.0
+    ) -> IngestStore:
         pool = await asyncpg.create_pool(dsn, min_size=1, max_size=pool_size)
-        return cls(pool)
+        return cls(pool, cache_ttl_s=cache_ttl_s)
 
     async def close(self) -> None:
         await self._pool.close()
@@ -146,6 +168,7 @@ class IngestStore:
     async def write_metrics(self, batches: Sequence[MetricBatch]) -> WriteResult:
         if not batches:
             return WriteResult(0, 0)
+        self._expire_cache()
         last_seen: dict[str, datetime] = {}
         for batch in batches:
             if batch.device not in last_seen or batch.ts > last_seen[batch.device]:
@@ -207,6 +230,7 @@ class IngestStore:
         """Store ``(agent, event)`` pairs; returns how many were new."""
         if not agent_events:
             return 0
+        self._expire_cache()
         async with self._pool.acquire() as connection:
             named = {e.device: e.received_at for _, e in agent_events if e.device is not None}
             devices = await self._device_ids(connection, named, touch=False) if named else {}

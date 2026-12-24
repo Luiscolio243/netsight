@@ -101,7 +101,7 @@ Pendiente del dueño:
 | Latencia de la API, peticiones del dashboard (p95, secuencial, local) | reportar | 15–19 ms en listas y detalle; métricas 26–60 ms según el rango (1 h crudo 31 ms, 7 d de 5 minutos 60 ms) ([detalle](benchmarks/README.md#api-y-feed-en-vivo-fase-2-local)) | Fase 2, `make bench-api` |
 | Retraso del envío en vivo, entrada a Redis → cliente WebSocket | reportar | p50 2.1 ms · p95 4.4 ms (10 dispositivos, 60 s); 2–4 ms a través de nginx | Benchmark e integración de la Fase 2 |
 | Bundle del dashboard (gzip) | reportar | 99 kB al inicio (login, vista general) + 174 kB de la página de dispositivo con ECharts, cargada bajo demanda | Build de la Fase 2 |
-| Cobertura de pruebas | ≥ 70 % en `backend/` y `ml/` | Fase 4: backend 96 %, ml 97 %, total 94 % (349 pruebas de Python); frontend 97.7 % de sentencias (88 pruebas); 11 pruebas de integración con compose. Fase 3: backend 96 %, ml 97 % (281 pruebas). Fase 2: backend 97 %, 214 pruebas | Fases 2–4 |
+| Cobertura de pruebas | ≥ 70 % en `backend/` y `ml/` | Fase 4: backend 96 %, ml 97 %, total 94 % (352 pruebas de Python); frontend 97.7 % de sentencias (88 pruebas); 11 pruebas de integración con compose. Fase 3: backend 96 %, ml 97 % (281 pruebas). Fase 2: backend 97 %, 214 pruebas | Fases 2–4 |
 | Tamaño de la imagen del backend | reportar | 675 MB (286 MB antes del stack de ML) | Build de la Fase 3 |
 
 ## Bitácora de sesiones
@@ -354,8 +354,9 @@ Qué se hizo:
   por `dispositivo|interfaz|métrica`, cooldown de 15 min que reabre la misma alerta, el
   "resuelta" espera 5 min y se cancela si la alerta vuelve, avisos "Volvió" y "Subió a".
   Las mejoras de latencia, jitter, pérdida y errores (`below_normal`) no crean alerta
-  (siguen visibles como anomalías). Las anomalías de una interfaz cuyo enlace está caído
-  se agrupan en la alerta del enlace sin aviso (decisión del dueño, 2026-12-24). Detalle y razones en el ADR-0014.
+  (siguen visibles como anomalías). Las anomalías de tráfico de una interfaz cuyo enlace
+  está caído se agrupan en la alerta del enlace sin aviso; los errores y descartes sí
+  avisan (decisiones del dueño, 2026-12-24). Detalle y razones en el ADR-0014.
 - **Mensaje y gráfica** (`alerts/text.py`, `alerts/chart.py`): español, severidad,
   desde cuándo, valor contra lo normal, rareza, syslog cercano y enlace al panel; PNG de
   matplotlib con hoy contra ayer y la franja de la anomalía.
@@ -382,9 +383,14 @@ Decisiones y hallazgos al probar en el stack:
 - Algunos clientes de correo mostraban la gráfica como adjunto: ahora va con disposición
   `inline`.
 - Cada caída de enlace mandaba además una o dos advertencias por correo, porque el
-  tráfico de la interfaz cae a cero en el mismo sondeo. Por decisión del dueño, esas
-  anomalías se agrupan ahora en la alerta del enlace sin aviso, y el detector publica
-  primero el estado del enlace dentro de cada sondeo (ADR-0014).
+  tráfico de la interfaz cae a cero en el mismo sondeo o en el siguiente. Por decisión del
+  dueño, esas anomalías se agrupan ahora en la alerta del enlace sin aviso, y el detector
+  publica primero el estado del enlace dentro de cada sondeo (ADR-0014).
+- La primera versión de esa agrupación abarcaba cualquier métrica de la interfaz y dejó
+  sin aviso dos picos de errores de entrada en `core-rtr-05` durante el benchmark. Se
+  limitó al tráfico (decisión del dueño). Comprobado en el stack con el enlace ya en
+  alerta: 4 de 6 picos de errores mandaron su propio correo; los otros 2 los calló la
+  línea base inflada que se describe en los pendientes.
 - Dos pruebas del detector de la Fase 3 fallaban en Windows con el equipo cargado:
   esperaban tiempos fijos más cortos que un ajuste de línea base (0.18–0.23 s). Ahora
   esperan la condición y revisan los intervalos pedidos, no el reloj.
@@ -397,6 +403,16 @@ Qué falta o queda fuera:
 - Agrupar por causa raíz en general (una caída de equipo completo todavía da varias
   alertas: SNMP, sondas, interfaces), silencios y ventanas de mantenimiento, y editar
   reglas desde el panel: fuera del MVP.
+- **Suspender el equipo deja tasas falsas que inflan la línea base y callan fallas
+  reales** (viene de las Fases 1 y 3, sin corregir). El agente divide el aumento de cada
+  contador entre un reloj monotónico que no avanza mientras la máquina está suspendida.
+  Al despertar el 2026-12-24 a las 02:22 UTC, tras 3.7 días, repartió el aumento de 3.7
+  días en unos 14 s: 44 tasas de errores falsas, de hasta 201,465 por segundo. El tráfico
+  también se infla: 110 tasas de más de 100 Gbps entre ese despertar y el del 2026-12-20.
+  La media de cada intervalo de 15 minutos no es robusta: un solo dato así subió lo
+  "esperado" a 102 errores/s, un pico real de 3 quedó como `below_normal` y la regla
+  `sin-avisos-por-mejoras` lo calló. Falta usar el uptime del equipo como intervalo (o
+  descartar la lectura si los relojes no coinciden) y hacer robusta la línea base.
 - Pruebas intermitentes que vienen de fases anteriores: la de migraciones
   (`test_migration_downgrade_and_upgrade_again`) falló una vez en cuatro corridas con
   `tuple concurrently deleted` al borrar `samples_5m`, un choque con los jobs en segundo
@@ -416,5 +432,5 @@ Números:
   de la máquina.
 - Inicio de la falla → aviso enviado: p50 23.7 s, p95 28.6 s. Casi todo es detección
   (sondeo de 15 s y confirmación en dos de tres sondeos: p50 23.5 s).
-- Pruebas: 349 de Python (backend 96 %, ml 97 %, total 94 %), 88 del frontend (97.7 % de
+- Pruebas: 352 de Python (backend 96 %, ml 97 %, total 94 %), 88 del frontend (97.7 % de
   sentencias) y 11 de integración con compose.

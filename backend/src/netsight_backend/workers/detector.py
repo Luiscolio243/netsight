@@ -4,9 +4,11 @@ Its own consumer group reads every metric batch, ``OnlineScorer`` (netsight_ml) 
 with the model bundle built into the image, and every anomaly it opens or closes is
 written to ``anomalies`` (``source = 'detector'``) and published on ``anomalies.v1``.
 
-Baselines come from the database: at start-up, every ``rewarm_interval_s`` for series
-that are still cold (new devices, history not written yet), and for every series at
-each UTC midnight. Scoring never waits for the database (ADR-0008): fits run in a
+Baselines come from the database: at start-up; for series that are still cold (new
+devices, history not written yet) after 15 s, then at doubling intervals up to
+``rewarm_interval_s``; and for every series at each UTC midnight. On a fresh stack the
+writer may still be storing the backfill when the detector starts, so the first retries
+come soon. Scoring never waits for the database (ADR-0008): fits run in a
 background thread and the previous baseline stays in use until the new one is ready.
 
 Metrics:
@@ -51,6 +53,11 @@ from netsight_ml.online import OnlineScorer, Transition
 log = structlog.stdlib.get_logger(__name__)
 
 GROUP = "detector"
+COLD_RETRY_FIRST_S = 15.0  # one SNMP polling interval
+FRESH_S = 300.0
+"""A series is fitted only if its stored history reaches this close to the fit time.
+While the writer is still storing a backfill, the newest hours are missing: a baseline
+would fit, but the feature window would be warmed with samples hours old."""
 _LATENCY_BUCKETS = (0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1.0, 2.0, 5.0, 10.0, 30.0)
 
 INFERENCE_SECONDS = Histogram(
@@ -113,6 +120,8 @@ class Detector:
         history = await self._store.history(
             sorted(SCORED_METRICS), end=at, history_s=HISTORY_S, raw_s=SCALE_WINDOW_S
         )
+        stale = sum(1 for h in history.values() if h.t.size == 0 or h.t[-1] < at - FRESH_S)
+        history = {k: h for k, h in history.items() if h.t.size and h.t[-1] >= at - FRESH_S}
         if only_cold:
             history = {
                 k: h
@@ -131,26 +140,44 @@ class Detector:
             "baselines_loaded",
             series=len(history),
             fitted=len(baselines),
+            stale=stale,
             only_cold=only_cold,
             cold=self._scorer.cold_series,
             seconds=round(time.perf_counter() - started, 2),
         )
         return len(baselines)
 
-    async def maintain(self, stop: asyncio.Event, *, rewarm_s: float, refit_delay_s: float) -> None:
-        """Re-try cold series every ``rewarm_s``; refit everything after each midnight."""
+    async def maintain(
+        self,
+        stop: asyncio.Event,
+        *,
+        rewarm_s: float,
+        refit_delay_s: float,
+        first_retry_s: float = COLD_RETRY_FIRST_S,
+    ) -> None:
+        """Re-try cold series, first after ``first_retry_s`` and then at doubling intervals
+        up to ``rewarm_s``; refit everything after each midnight."""
         last_refit_day = math.floor(self._clock() / DAY_S)
-        while not await _wait(stop, rewarm_s):
+        delay = min(first_retry_s, rewarm_s)
+        while not await _wait(stop, delay):
             now = self._clock()
             day = math.floor((now - refit_delay_s) / DAY_S)
             try:
                 if day > last_refit_day:
                     await self.load_baselines(day * DAY_S, only_cold=False)
                     last_refit_day = day
-                elif self._scorer.cold_series:
+                elif self._needs_warmup():
                     await self.load_baselines(now, only_cold=True)
             except (OSError, asyncpg.PostgresError) as exc:
                 log.warning("baseline_load_failed", error=str(exc))
+            delay = min(delay * 2, rewarm_s) if self._needs_warmup() else rewarm_s
+
+    def _needs_warmup(self) -> bool:
+        """Some tracked series is cold, or nothing has a baseline yet (no samples seen)."""
+        series = self._scorer.series
+        return self._scorer.cold_series > 0 or not any(
+            s.baseline is not None for s in series.values()
+        )
 
     # -- scoring --------------------------------------------------------------------------
     async def handle_metrics(self, deliveries: Sequence[Delivery]) -> list[Rejected]:

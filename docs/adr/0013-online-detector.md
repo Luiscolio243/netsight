@@ -34,8 +34,12 @@ the model is trained, how per-series state is built, and how baselines stay curr
   while it was happening. The forest stays available and evaluated.
 - **Baselines.** At start-up the worker reads three days of history per series from the
   database (5-minute rollups, raw samples for the last day), fits the STL baselines as
-  of *now* and fills each feature window (241 samples). Series without enough history
-  stay *cold* (not scored, counted in a gauge) and are retried every 10 minutes. After
+  of *now* and fills each feature window (241 samples). A series is fitted only when
+  its stored history reaches within 5 minutes of *now*, so a feature window is never
+  warmed with samples hours old. Series without enough history stay *cold* (not
+  scored, counted in a gauge) and are retried after 15 s, then at doubling intervals up
+  to 10 minutes: on a fresh stack the detector starts while the writer is still storing
+  the backfill, and is warm within a minute of the writer catching up. After
   each UTC midnight (plus 2 minutes for late samples) the baselines are refitted from
   the database in a background thread while scoring continues with the old ones.
 - Anomalies left open by a previous run are closed at start-up

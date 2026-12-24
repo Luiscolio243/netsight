@@ -160,17 +160,39 @@ class AnomalyOut(BaseModel):
     details: dict[str, Any]
 
 
+class DeliveryOut(BaseModel):
+    """One notice of an alert on one channel."""
+
+    id: int
+    kind: Literal["fired", "escalated", "reopened", "resolved"]
+    channel: Literal["telegram", "email"]
+    status: Literal["pending", "sent", "failed", "cancelled"]
+    attempts: int
+    created_at: datetime
+    notified_at: datetime | None
+    latency_s: float | None
+    """From the anomalous sample entering the pipeline to the channel accepting it."""
+    error: str | None
+
+
 class AlertOut(BaseModel):
     id: int
     anomaly_id: int | None
     device: str | None
+    interface: str | None
+    metric: str | None
+    kind: str | None
     rule: str
     severity: Severity
     status: Literal["firing", "resolved"]
     title: str
     message: str
+    occurrences: int
+    """Anomalies grouped into this alert (a flapping link reopens the same one)."""
+    channels: list[str]
     fired_at: datetime
     resolved_at: datetime | None
+    deliveries: list[DeliveryOut]
 
 
 class SyslogOut(BaseModel):

@@ -1,4 +1,6 @@
 import type {
+  AlertOut,
+  DeliveryOut,
   AnomalyOut,
   DeviceDetail,
   DeviceSummary,
@@ -157,4 +159,75 @@ export const syslogEvents: SyslogOut[] = [
     app: "LINK",
     message: "Interface Te0/0/2 changed state to down",
   },
+];
+
+export function delivery(overrides: Partial<DeliveryOut> = {}): DeliveryOut {
+  return {
+    id: 1,
+    kind: "fired",
+    channel: "telegram",
+    status: "sent",
+    attempts: 1,
+    created_at: iso(-300),
+    notified_at: iso(-299),
+    latency_s: 1.34,
+    error: null,
+    ...overrides,
+  };
+}
+
+export function alert(overrides: Partial<AlertOut> = {}): AlertOut {
+  return {
+    id: 1,
+    anomaly_id: 1,
+    device: "core-rtr-01",
+    interface: "Te0/0/1",
+    metric: "if_oper_up",
+    kind: "link_state",
+    rule: "criticas",
+    severity: "critical",
+    status: "firing",
+    title: "Enlace Te0/0/1 caído",
+    message: "Enlace Te0/0/1 caído: su estado cambió de forma anómala",
+    occurrences: 1,
+    channels: ["email", "telegram"],
+    fired_at: iso(-300),
+    resolved_at: null,
+    deliveries: [
+      delivery(),
+      delivery({
+        id: 2,
+        channel: "email",
+        status: "pending",
+        attempts: 2,
+        notified_at: null,
+        latency_s: null,
+        error: "smtp: SMTPConnectError",
+      }),
+    ],
+    ...overrides,
+  };
+}
+
+export const alerts: AlertOut[] = [
+  alert(),
+  alert({
+    id: 2,
+    device: "edge-sw-02",
+    interface: "Gi1/0/1",
+    metric: "if_in_bps",
+    kind: "above_normal",
+    rule: "advertencias",
+    severity: "warning",
+    status: "resolved",
+    title: "Tráfico de entrada en Gi1/0/1 por encima de lo normal",
+    occurrences: 3,
+    channels: ["email"],
+    fired_at: iso(-7200),
+    resolved_at: iso(-6600),
+    deliveries: [
+      delivery({ id: 3, channel: "email", latency_s: 2.1 }),
+      delivery({ id: 4, channel: "email", kind: "resolved", latency_s: null }),
+    ],
+  }),
 ];

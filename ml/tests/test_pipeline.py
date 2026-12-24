@@ -204,8 +204,8 @@ def test_cli_evaluate_writes_results_figures_and_the_document(
     text = doc.read_text(encoding="utf-8")
     assert "PLACEHOLDER" not in text
     assert "| Isolation Forest |" in text
-    assert "### NAB (external)" in text
-    assert "### Inference latency" in text
+    assert "### NAB (externo)" in text
+    assert "### Latencia de inferencia" in text
     assert cli.main(["--jobs", "1", "train", "--out", str(tmp_path / "model")]) == 0
     assert (tmp_path / "model" / "bundle.joblib").exists()
     assert cli.main(["nab-download", "--nab-cache", str(tmp_path / "nab")]) == 0

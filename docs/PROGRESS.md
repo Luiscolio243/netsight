@@ -1,279 +1,337 @@
-# NetSight — Progress log
+# NetSight — Bitácora de avance
 
-> Read this file and `CLAUDE.md` at the start of every session. Update it when a phase
-> closes or a session ends: what was done, decisions, what is pending, measured numbers.
+> Lee este archivo y `CLAUDE.md` al iniciar cada sesión. Actualízalo al cerrar una fase
+> o al terminar una sesión: qué se hizo, decisiones, qué falta y números medidos.
 
-## Current status
+## Estado actual
 
-- **Phase:** 3 — Anomaly detection — **closed** (2026-12-23), branch
-  `feat/phase-3-detection`, merged into `main`.
-- **Next:** Phase 4 — Alerts. Present a short plan and wait for the owner's go-ahead
-  before writing code. The online detector runs the rolling z-score by default (owner
-  decision, 2026-12-23).
+- **Fase:** 3 — Detección de anomalías — **cerrada** (2026-12-23), rama
+  `feat/phase-3-detection`, fusionada a `main`. El CI de `main` pasa completo (9 de 9
+  jobs).
+- **Siguiente:** Fase 4 — Alertas. El plan corto ya se presentó (worker `netsight-alerter`,
+  reglas en YAML, deduplicación y cooldown con estado en la base, Telegram y correo con
+  gráfica, latencia medida de punta a punta); falta la confirmación del dueño antes de
+  escribir código. El detector en línea usa el z-score móvil por defecto (decisión del
+  dueño, 2026-12-23).
 
-## Phase checklist
+## Lista de fases
 
 MVP
 
-- [x] Phase 0 — Environment & plan
-- [x] Phase 1 — Ingestion (collectors, simulator, bus, writer, syslog)
-- [x] Phase 2 — API & dashboard (REST + WebSocket API, JWT auth, React dashboard)
-- [x] Phase 3 — Anomaly detection (baselines, Isolation Forest, event-level eval, NAB)
-- [ ] Phase 4 — Alerts (rules, dedup, cooldown, Telegram, email)
-- [ ] Phase 6 — Documentation (README, ADRs, demo script)
+- [x] Fase 0 — Entorno y plan
+- [x] Fase 1 — Ingesta (recolectores, simulador, bus, writer, syslog)
+- [x] Fase 2 — API y dashboard (API REST + WebSocket, autenticación JWT, dashboard en React)
+- [x] Fase 3 — Detección de anomalías (líneas base, Isolation Forest, evaluación por evento, NAB)
+- [ ] Fase 4 — Alertas (reglas, deduplicación, cooldown, Telegram, correo)
+- [ ] Fase 6 — Documentación (README, ADR, guion del demo)
 
-Extensions (only after the MVP is closed **and** confirmed)
+Extensiones (solo cuando el MVP esté cerrado **y** confirmado)
 
-- [ ] Phase 3b — LSTM autoencoder
-- [ ] Phase 5 — AWS (Terraform, CI/CD to ECR, load test, Parquet archival, costs)
+- [ ] Fase 3b — Autoencoder LSTM
+- [ ] Fase 5 — AWS (Terraform, CI/CD a ECR, prueba de carga, archivo en Parquet, costos)
 
-## Environment — 2026-12-18
+## Entorno — 2026-12-18
 
-Host: Windows 11, Intel i5-1240P (16 logical cores, x86_64), 15.7 GB RAM, ~250 GB free.
+Equipo: Windows 11, Intel i5-1240P (16 núcleos lógicos, x86_64), 15.7 GB de RAM,
+~250 GB libres.
 
-| Tool | Required | Version | Status |
+| Herramienta | ¿Necesaria? | Versión | Estado |
 |---|---|---|---|
-| Docker Desktop | yes | engine 29.2.1, Compose v5.0.2, buildx v0.31.1 | OK; buildx supports linux/arm64. Start Docker Desktop from a normal terminal, not from the agent's sandboxed shell. |
-| Python 3.12 | yes | 3.12.16 (managed by uv) | Installed by `uv python install 3.12`; system Pythons 3.13–3.15 untouched |
-| uv | yes | 0.14.0 | Installed (winget `astral-sh.uv`) |
-| GNU make | yes | 4.4.1 | Installed (winget `ezwinports.make`) |
-| Node LTS | yes | 26.15.1 "Lithium" | Installed (winget `OpenJS.NodeJS.LTS`) |
-| pre-commit | yes | — | Will be a dev dependency in the uv workspace |
-| git / GitHub CLI | yes | 2.55 / 2.101 (authenticated) | OK. Repo initialised on `main`; no remote yet |
-| Terraform, AWS CLI | Phase 5 | — | Not installed (not needed until Phase 5) |
-| Locust / k6 | Phase 5 | — | Not installed (Locust via uv when needed) |
+| Docker Desktop | sí | engine 29.2.1, Compose v5.0.2, buildx v0.31.1 | OK; buildx soporta linux/arm64. Docker Desktop se inicia desde una terminal normal, no desde el shell aislado del agente. |
+| Python 3.12 | sí | 3.12.16 (manejado por uv) | Instalado con `uv python install 3.12`; los Python 3.13–3.15 del sistema no se tocaron |
+| uv | sí | 0.14.0 | Instalado (winget `astral-sh.uv`) |
+| GNU make | sí | 4.4.1 | Instalado (winget `ezwinports.make`) |
+| Node LTS | sí | 26.15.1 "Lithium" | Instalado (winget `OpenJS.NodeJS.LTS`) |
+| pre-commit | sí | — | Dependencia de desarrollo del workspace de uv |
+| git / GitHub CLI | sí | 2.55 / 2.101 (autenticado) | OK. Repositorio en GitHub desde el 2026-12-23 |
+| Terraform, AWS CLI | Fase 5 | — | No instalados (no hacen falta hasta la Fase 5) |
+| Locust / k6 | Fase 5 | — | No instalados (Locust con uv cuando haga falta) |
 
-## Decisions
+## Decisiones
 
-All accepted on 2026-12-18 and recorded in [`docs/adr/`](adr/README.md):
+Todas aceptadas y registradas en [`docs/adr/`](adr/README.md):
 
-- ADR-0001 Redis Streams behind `MessageBus` · ADR-0002 Timescale on EC2/EBS, not RDS ·
-  ADR-0003 event-level F1 with tolerance window · ADR-0004 narrow `samples` hypertable ·
-  ADR-0005 single edge agent, rates at the edge · ADR-0006 simulator with real protocols +
-  direct mode · ADR-0007 uv workspace + `libs/common` · ADR-0008 detection independent
-  from storage · ADR-0009 SMTP everywhere (Mailpit / SES) · ADR-0010 ECharts ·
-  ADR-0011 Parquet archival deferred to Phase 5 · ADR-0012 JWT access token in memory,
-  refresh token in an HttpOnly cookie (2026-12-20) · ADR-0013 online detector: bundle
-  trained at image build, per-series state, daily baselines (2026-12-23; refines
-  ADR-0008; ADR-0003 got its exact parameters).
-- Repo root is this folder (`Monitoreo/`). GitHub repository (owner, 2026-12-23):
-  <https://github.com/Luiscolio243/netsight>, **public**, MIT licence. Commits use the
-  GitHub noreply address (local `git config user.email`); the history was rewritten to
-  it before the first push, so commit hashes from before 2026-12-23 changed.
-- **Language (owner, 2026-12-20):** everything an operator reads is in Spanish (`es-MX`):
-  the dashboard, the summaries the system writes for anomalies and, in Phase 4, alert
-  messages. Code, identifiers, logs, commits, README and ADRs stay in English
-  (CLAUDE.md). API codes (`link_down`, `cpu_pct`, …) are translated in one place,
-  `frontend/src/lib/labels.ts`; device syslog text is shown as the device sends it.
+- ADR-0001 Redis Streams detrás de `MessageBus` · ADR-0002 Timescale en EC2/EBS, no RDS ·
+  ADR-0003 F1 por evento con ventana de tolerancia · ADR-0004 hypertable `samples`
+  angosta · ADR-0005 un solo agente de borde, tasas en el borde · ADR-0006 simulador con
+  protocolos reales + modo directo · ADR-0007 workspace de uv + `libs/common` · ADR-0008
+  detección independiente del almacenamiento · ADR-0009 SMTP en todos lados (Mailpit /
+  SES) · ADR-0010 ECharts · ADR-0011 archivo en Parquet pospuesto a la Fase 5 (todas del
+  2026-12-18) · ADR-0012 token de acceso JWT en memoria y token de refresco en una cookie
+  HttpOnly (2026-12-20) · ADR-0013 detector en línea: modelo entrenado al construir la
+  imagen, estado por serie, líneas base diarias (2026-12-23; precisa el ADR-0008; el
+  ADR-0003 recibió sus parámetros exactos).
+- La raíz del repo es esta carpeta (`Monitoreo/`). Repositorio en GitHub (dueño,
+  2026-12-23): <https://github.com/Luiscolio243/netsight>, **público**, licencia MIT. Los
+  commits usan la dirección noreply de GitHub (`git config user.email` local); el
+  historial se reescribió con ella antes del primer push, así que cambiaron los hashes de
+  los commits anteriores al 2026-12-23.
+- **Idioma (dueño, 2026-12-20 y 2026-12-23):** todo lo que lee el operador va en español
+  (`es-MX`): el dashboard, los resúmenes que el sistema escribe para las anomalías y, en
+  la Fase 4, los mensajes de alerta. Desde el 2026-12-23 también la documentación
+  (README, `docs/`, ADR, esta bitácora), la descripción del repo en GitHub y los
+  mensajes de commit. El código, los comentarios, los nombres, los logs y los nombres de
+  archivo siguen en inglés. El historial ya publicado no se reescribe. Los códigos de la
+  API (`link_down`, `cpu_pct`, …) se traducen en un solo lugar,
+  `frontend/src/lib/labels.ts`; el texto de syslog de los equipos se muestra tal como lo
+  manda el equipo.
 
-Still open (owner):
+Pendiente del dueño:
 
-- Telegram bot token and alert recipients — needed in Phase 4.
+- Token del bot de Telegram y destinatarios de las alertas: hacen falta en la Fase 4
+  (sin token, el canal de Telegram queda desactivado y las pruebas usan un servidor
+  falso).
 
-## Measured numbers
+## Números medidos
 
-| Metric | Target | Value | Where measured |
+| Métrica | Meta | Valor | Dónde se midió |
 |---|---|---|---|
-| Event-level F1, synthetic test set (Isolation Forest) | ≥ 0.85 | **0.870** (P 0.770, R 1.000) on Windows; 0.898 on Linux, the deployed bundle. Rolling z-score 0.955, STL 0.833 on both ([details](evaluation.md)) | Phase 3 `make evaluate`, test scored once |
-| Event-level F1, NAB | report honestly | z-score 0.333 · Isolation Forest 0.232 (Linux 0.255) · STL 0.038 · per-series forest 0.128; 99 of 116 windows scored | Phase 3 |
-| Detection delay, synthetic test (median / p95) | report | Isolation Forest 27 s / 89 min (8 of 22 degradations flagged only after they ended); z-score 26 s / 2.1 min | Phase 3 |
-| Injected link down → anomaly opened (live stack) | report | 16.6–16.8 s | Phase 3 integration test |
-| Inference latency, one device poll (22 series, 1 core) | report | p50 7.5 ms · p95 10.6 ms offline; live p50 7.6 ms · p95 9.9 ms | Phase 3 `make evaluate`, live stack |
-| Live detection, 1 h of the compose stack (Isolation Forest) | report | 5/5 faults, 1 false-alarm event (0.10 per device-hour), delay median 25 s; bus entry → anomaly stored and published ≤ 50 ms | Phase 3 `make live-detection` |
-| Alert latency p95 | < 5 s | — | Phase 4 |
-| Max sustained ingestion (local, 1 writer) | ≥ 50,000 metrics/min | **~1.5 M samples/min**, p95 ingest latency 0.74 s ([details](benchmarks/README.md)) | Phase 1 local benchmark (2026-12-20); Phase 5 repeats on AWS |
-| Ingest latency at the simulated fleet's rate (bus entry → commit) | report | p50 7.6 ms · p95 15 ms · p99 20 ms (10 devices, ~1,780 samples/min) | Phase 1 |
-| Injected link-down → visible in TimescaleDB | report | 10–14 s (bounded by the 15 s SNMP interval) | Phase 1–2 integration test |
-| API latency, dashboard requests (p95, sequential, local) | report | 15–19 ms for lists and detail; metrics 26–60 ms depending on range (1 h raw 31 ms, 7 d 5-minute 60 ms) ([details](benchmarks/README.md#api-and-live-feed-phase-2-local)) | Phase 2 `make bench-api` |
-| Live push lag, Redis entry → WebSocket client | report | p50 2.1 ms · p95 4.4 ms (10 devices, 60 s); 2–4 ms through nginx | Phase 2 benchmark + integration test |
-| Dashboard bundle (gzip) | report | 99 kB initial (login, overview) + 174 kB device page with ECharts, loaded on demand | Phase 2 build |
-| Test coverage | ≥ 70% `backend/` and `ml/` | Phase 3: backend 96%, ml 97%, overall 94% (279 Python tests); frontend unchanged from Phase 2 (97.6% statements); 10 compose integration tests. Phase 2: backend 97%, 214 tests | Phase 2–3 |
-| Backend image size | report | 675 MB (286 MB before the ML stack) | Phase 3 build |
+| F1 por evento, set sintético de prueba (Isolation Forest) | ≥ 0.85 | **0.870** (P 0.770, R 1.000) en Windows; 0.898 en Linux, el modelo desplegado. z-score móvil 0.955 y STL 0.833 en ambos ([detalle](evaluation.md)) | Fase 3, `make evaluate`, test puntuado una vez |
+| F1 por evento, NAB | reportar con honestidad | z-score 0.333 · Isolation Forest 0.232 (Linux 0.255) · STL 0.038 · bosque por serie 0.128; 99 de 116 ventanas puntuadas | Fase 3 |
+| Retraso de detección, test sintético (mediana / p95) | reportar | Isolation Forest 27 s / 89 min (8 de 22 degradaciones marcadas solo después de terminar); z-score 26 s / 2.1 min | Fase 3 |
+| Caída de enlace inyectada → anomalía abierta (stack en vivo) | reportar | 16.6–17.1 s | Fase 3, prueba de integración (local y CI) |
+| Latencia de inferencia, un sondeo de un dispositivo (22 series, 1 núcleo) | reportar | p50 7.5–8.0 ms · p95 10.4–13.7 ms fuera de línea (varía con la carga del equipo); en vivo p50 7.6 ms · p95 9.9 ms | Fase 3, `make evaluate` y stack en vivo |
+| Detección en vivo, 1 h del stack de compose (Isolation Forest) | reportar | 5/5 fallas, 1 evento de falsa alarma (0.10 por dispositivo-hora), retraso mediano 25 s; entrada al bus → anomalía guardada y publicada ≤ 50 ms | Fase 3, `make live-detection` |
+| Latencia de alerta p95 | < 5 s | — | Fase 4 |
+| Ingesta máxima sostenida (local, 1 writer) | ≥ 50,000 métricas/min | **~1.5 M muestras/min**, latencia de ingesta p95 0.74 s ([detalle](benchmarks/README.md)) | Benchmark local de la Fase 1 (2026-12-20); la Fase 5 lo repite en AWS |
+| Latencia de ingesta a la tasa de la flota simulada (entrada al bus → commit) | reportar | p50 7.6 ms · p95 15 ms · p99 20 ms (10 dispositivos, ~1,780 muestras/min) | Fase 1 |
+| Caída de enlace inyectada → visible en TimescaleDB | reportar | 5–14 s (acotado por el intervalo SNMP de 15 s) | Pruebas de integración de las Fases 1–3 |
+| Latencia de la API, peticiones del dashboard (p95, secuencial, local) | reportar | 15–19 ms en listas y detalle; métricas 26–60 ms según el rango (1 h crudo 31 ms, 7 d de 5 minutos 60 ms) ([detalle](benchmarks/README.md#api-y-feed-en-vivo-fase-2-local)) | Fase 2, `make bench-api` |
+| Retraso del envío en vivo, entrada a Redis → cliente WebSocket | reportar | p50 2.1 ms · p95 4.4 ms (10 dispositivos, 60 s); 2–4 ms a través de nginx | Benchmark e integración de la Fase 2 |
+| Bundle del dashboard (gzip) | reportar | 99 kB al inicio (login, vista general) + 174 kB de la página de dispositivo con ECharts, cargada bajo demanda | Build de la Fase 2 |
+| Cobertura de pruebas | ≥ 70 % en `backend/` y `ml/` | Fase 3: backend 96 %, ml 97 %, total 94 % (281 pruebas de Python en CI); frontend igual que en la Fase 2 (97.6 % de sentencias, 80 pruebas); 10 pruebas de integración con compose. Fase 2: backend 97 %, 214 pruebas | Fases 2–3 |
+| Tamaño de la imagen del backend | reportar | 675 MB (286 MB antes del stack de ML) | Build de la Fase 3 |
 
-## Session log
+## Bitácora de sesiones
 
-### 2026-12-18 — Phase 0
+### 2026-12-18 — Fase 0
 
-- Checked the development environment; installed uv, Python 3.12 (via uv), GNU make and
-  Node 26 LTS after approval.
-- Wrote `CLAUDE.md`, `docs/architecture.md` (accepted), ADR-0001 … ADR-0011, this file.
-- `git init` on `main`; added `.gitignore`, `.gitattributes` (LF), `.editorconfig`.
-- Pending: Docker engine check (buildx arm64), owner go-ahead for the Phase 1 plan.
+- Se revisó el entorno de desarrollo; se instalaron uv, Python 3.12 (con uv), GNU make y
+  Node 26 LTS después de la aprobación.
+- Se escribieron `CLAUDE.md`, `docs/architecture.md` (aceptada), los ADR-0001 … ADR-0011
+  y este archivo.
+- `git init` en `main`; se agregaron `.gitignore`, `.gitattributes` (LF) y
+  `.editorconfig`.
+- Pendiente en ese momento: revisar el engine de Docker (buildx arm64) y la confirmación
+  del dueño para el plan de la Fase 1.
 
-### 2026-12-19 / 20 — Phase 1 (ingestion)
+### 2026-12-19 / 20 — Fase 1 (ingesta)
 
-Done (branch `feat/phase-1-ingestion`, merged into `main`):
+Hecho (rama `feat/phase-1-ingestion`, fusionada a `main`):
 
-- `libs/common`: message schemas (pydantic v2, frozen), `MessageBus` protocol with Redis
-  Streams and in-memory implementations, a generic `StreamConsumer` (ack after success,
-  reclaim of stale messages, dead-letter topic, waits for the broker at start-up),
-  JSON logging, shared synthetic traffic and fault models.
-- Edge agent (`netsight-agent`): YAML config (devices, SNMP v2c/v3, probes, intervals;
-  secrets only from environment variables), asyncio SNMP polling with GETBULK and
-  counter→rate conversion at the edge (wrap/reboot aware), ICMP/TCP/UDP-echo probes,
-  UDP syslog listener (RFC 5424, RFC 3164, Cisco IOS), buffered publisher that drops the
-  oldest data when the bus is down.
-- Simulator (`netsight-simulator`): one real SNMP agent per virtual device (v2c +
-  v3 authPriv), UDP echo with simulated RTT/loss, syslog on link changes and CPU hogs,
-  deterministic day-based fault schedule + HTTP control API, JSONL ground-truth log,
-  one-shot 2-day backfill, direct mode for load tests, `agent-config` generator.
-- Backend: Alembic migration (hypertables, compression, retention, real-time 5 m / 1 h
-  continuous aggregates), `netsight-migrate`, `netsight-writer` (idempotent set-based
-  inserts, id caches with expiry, latency histograms).
-- `docker compose up` from the repo root: TimescaleDB, Redis, migrate, writer,
-  simulator, backfill, agent, Prometheus, Grafana (pipeline + devices dashboards).
-- Tests: unit, real-protocol end-to-end (agent ↔ simulator over SNMP/UDP), database
-  tests against TimescaleDB (`NETSIGHT_TEST_DATABASE_URL`), compose integration tests
-  (`make test-integration`), ingestion benchmark (`make bench-ingest`).
-- CI workflow (`.github/workflows/ci.yml`): lint/format/types, tests with Redis and
-  Timescale services + backend coverage gate, compose integration test, multi-arch image
-  builds (amd64 + arm64, no push). **Not run yet: the repository has no GitHub remote.**
+- `libs/common`: esquemas de mensajes (pydantic v2, inmutables), protocolo `MessageBus`
+  con implementaciones en Redis Streams y en memoria, un `StreamConsumer` genérico (ack
+  después del éxito, recuperación de mensajes atorados, tópico de mensajes muertos,
+  espera al broker al arrancar), logs en JSON y modelos sintéticos compartidos de
+  tráfico y fallas.
+- Agente de borde (`netsight-agent`): configuración YAML (dispositivos, SNMP v2c/v3,
+  sondas, intervalos; secretos solo por variables de entorno), sondeo SNMP con asyncio y
+  GETBULK y conversión de contador a tasa en el borde (contempla desbordamientos y
+  reinicios), sondas ICMP/TCP/eco UDP, listener de syslog por UDP (RFC 5424, RFC 3164,
+  Cisco IOS) y un publicador con búfer que descarta lo más viejo cuando el bus está
+  caído.
+- Simulador (`netsight-simulator`): un agente SNMP real por dispositivo virtual (v2c +
+  v3 authPriv), eco UDP con RTT y pérdida simulados, syslog en cambios de enlace y picos
+  de CPU, calendario de fallas determinista por día + API HTTP de control, registro JSONL
+  de verdad de campo, backfill de 2 días de una sola vez, modo directo para pruebas de
+  carga y generador de `agent-config`.
+- Backend: migración de Alembic (hypertables, compresión, retención, agregados
+  continuos en tiempo real de 5 min / 1 h), `netsight-migrate` y `netsight-writer`
+  (inserts por conjuntos idempotentes, cachés de ids con expiración, histogramas de
+  latencia).
+- `docker compose up` desde la raíz del repo: TimescaleDB, Redis, migrate, writer,
+  simulador, backfill, agente, Prometheus y Grafana (dashboards del pipeline y de
+  dispositivos).
+- Pruebas: unitarias, de punta a punta con protocolos reales (agente ↔ simulador por
+  SNMP/UDP), de base de datos contra TimescaleDB (`NETSIGHT_TEST_DATABASE_URL`), de
+  integración con compose (`make test-integration`) y el benchmark de ingesta
+  (`make bench-ingest`).
+- Workflow de CI (`.github/workflows/ci.yml`): lint, formato y tipos; pruebas con
+  servicios de Redis y Timescale + umbral de cobertura del backend; prueba de
+  integración con compose; construcción de imágenes multi-arquitectura (amd64 + arm64,
+  sin push). En ese momento no había corrido porque el repositorio no tenía remoto en
+  GitHub.
 
-Decisions taken during the phase:
+Decisiones tomadas durante la fase:
 
-- UDP echo instead of TCP echo for simulated probes (ADR-0006 amended).
-- Writes use `INSERT ... SELECT unnest(...) ON CONFLICT DO NOTHING` instead of `COPY`, to
-  stay idempotent under redelivery (architecture §5).
-- Host ports default to 5434 (Timescale), 6380 (Redis), 8091 (simulator API), 9090,
-  3000, 9103 — all bound to 127.0.0.1 and configurable in `.env` (5432 and 8090 were
-  taken on this machine; 15432 fell in a Windows-reserved range).
-- The SNMP library needs `cryptography` for SNMPv3 privacy (AES); added as a dependency.
+- Eco UDP en vez de eco TCP para las sondas simuladas (enmienda al ADR-0006).
+- Las escrituras usan `INSERT ... SELECT unnest(...) ON CONFLICT DO NOTHING` en vez de
+  `COPY`, para seguir siendo idempotentes ante reenvíos (arquitectura §5).
+- Los puertos del host son por defecto 5434 (Timescale), 6380 (Redis), 8091 (API del
+  simulador), 9090, 3000 y 9103, todos ligados a 127.0.0.1 y configurables en `.env`
+  (5432 y 8090 estaban ocupados en esta máquina; 15432 cayó en un rango reservado por
+  Windows).
+- La librería SNMP necesita `cryptography` para la privacidad de SNMPv3 (AES); se agregó
+  como dependencia.
 
-Pending / known limitations:
+Pendiente / limitaciones conocidas:
 
-- CI has never run (needs the GitHub remote; visibility and license still open).
-- Grafana reads TimescaleDB with the main database user; a read-only role comes with
-  Phase 2 together with the API users.
-- After changing `SIM_SEED` or `SIM_DEVICES`, run `make agent-config` (CI checks the
-  committed file matches the defaults).
-- Ingest latency grows with load (one writer, batches of 500 messages); add writer
-  consumers if later phases need it.
+- Después de cambiar `SIM_SEED` o `SIM_DEVICES`, corre `make agent-config` (el CI revisa
+  que el archivo versionado coincida con los valores por defecto).
+- La latencia de ingesta crece con la carga (un writer, lotes de 500 mensajes); agrega
+  consumidores writer si una fase posterior lo necesita.
 
+### 2026-12-20 — Fase 2 (API y dashboard)
 
-### 2026-12-20 — Phase 2 (API & dashboard)
+Hecho (rama `feat/phase-2-api-dashboard`, fusionada a `main`):
 
-Done (branch `feat/phase-2-api-dashboard`, merged into `main`):
+- Base de datos: migración 0002 con `users`, `anomalies`, `alerts` y el rol de solo
+  lectura `netsight_reader` (sin acceso a `users`). `netsight-migrate` crea el primer
+  admin (`NETSIGHT_BOOTSTRAP_ADMIN_*`, nunca sobrescribe un usuario existente) y el rol
+  de login de Grafana. Grafana ahora lee con ese rol.
+- `MessageBus.tail`: lee después de un cursor sin grupo de consumidores (`XREAD` de
+  Redis y su equivalente en memoria), cubierto por las pruebas de contrato compartidas
+  del bus.
+- API (`netsight-api`, FastAPI, puerto 8000): autenticación (argon2id, JWT de acceso de
+  15 min + cookie de refresco de 7 d con rotación, revocación con `token_version`, límite
+  de intentos de login, ADR-0012); dispositivos con estado en vivo, detalle del
+  dispositivo, métricas con resolución automática y límite de puntos, anomalías,
+  alertas, syslog y administración de usuarios; paginación keyset; `/healthz`,
+  `/readyz`, `/metrics/` (latencia por ruta, clientes WebSocket, latencia de envío,
+  descartes). `WS /ws/live`: autenticación en el primer mensaje, suscripciones por
+  dispositivo, renovación del token en el socket, un lector del bus por proceso y colas
+  acotadas por cliente.
+- `netsight-seed-demo` / `make seed-demo-anomalies`: carga el calendario de fallas del
+  simulador como anomalías `ground_truth` (upsert idempotente); el simulador ahora
+  reconstruye su historia de fallas para cualquier ventana de hasta 31 días.
+- Dashboard (`frontend/`, puerto 8081): Vite 8, React 19, TypeScript estricto (5.9 —
+  typescript-eslint y openapi-typescript todavía no soportan TS 7), TanStack Query,
+  React Router 8, ECharts 6 (solo el núcleo y la gráfica de líneas, con carga diferida).
+  Páginas: login, vista general de dispositivos (resumen de la flota, inventario con
+  búsqueda y filtro por estado, anomalías recientes) y detalle de dispositivo (rangos de
+  1 h a 30 d, selector de interfaz, gráficas de tráfico / utilización / estado del
+  enlace / CPU y memoria / latencia / pérdida con las anomalías sombreadas, puntos en
+  vivo en los rangos crudos, una tabla de último/mínimo/máximo bajo cada gráfica, línea
+  de tiempo de anomalías, interfaces y syslog). Temas claro y oscuro según el sistema
+  operativo; paleta de gráficas validada; colores de estado siempre con ícono y
+  etiqueta. Tipos generados a partir del esquema OpenAPI.
+- nginx (sin privilegios) sirve el build, hace de proxy de REST + WebSocket en el mismo
+  origen y pone CSP, `X-Frame-Options`, `nosniff` y encabezados de caché.
+- Pruebas: unitarias de la API, de base de datos y de WebSocket; Vitest con Testing
+  Library y MSW (REST y WebSocket simulados a nivel de red); 4 pruebas de integración
+  nuevas con compose (encabezados del dashboard, login → navegar → refrescar a través de
+  nginx, una muestra en vivo por el WebSocket, el rol de solo lectura no puede leer
+  `users` ni borrar). `make bench-api`.
+- CI: job del frontend (lint, Prettier, tipos, pruebas con umbrales de cobertura, build,
+  tamaño del bundle en el resumen del job), revisión de que los tipos coincidan con
+  OpenAPI, imagen `web` en la matriz multi-arquitectura. Pre-commit corre Prettier,
+  ESLint y `tsc` sobre los archivos del frontend.
 
-- Database: migration 0002 with `users`, `anomalies`, `alerts` and the read-only role
-  `netsight_reader` (no access to `users`). `netsight-migrate` bootstraps the first admin
-  (`NETSIGHT_BOOTSTRAP_ADMIN_*`, never overwrites an existing user) and the Grafana login
-  role. Grafana now reads with that role.
-- `MessageBus.tail`: reads after a cursor without a consumer group (Redis `XREAD`,
-  in-memory equivalent), covered by the shared bus contract tests.
-- API (`netsight-api`, FastAPI, port 8000): auth (argon2id, JWT access 15 min + refresh
-  cookie 7 d with rotation, revocation via `token_version`, login throttling, ADR-0012);
-  devices with live status, device detail, metrics with automatic resolution and point
-  caps, anomalies, alerts, syslog, user administration; keyset pagination; `/healthz`,
-  `/readyz`, `/metrics/` (request latency per route, WebSocket clients, push latency,
-  drops). `WS /ws/live`: auth in the first message, per-device subscriptions, token
-  renewal on the socket, one bus reader per process, bounded per-client queues.
-- `netsight-seed-demo` / `make seed-demo-anomalies`: loads the simulator's fault
-  schedule as `ground_truth` anomalies (idempotent upsert); the simulator now rebuilds
-  its fault history for any window up to 31 days.
-- Dashboard (`frontend/`, port 8081): Vite 8, React 19, TypeScript strict (5.9 —
-  typescript-eslint and openapi-typescript do not support TS 7 yet), TanStack Query,
-  React Router 8, ECharts 6 (core + line chart only, lazy-loaded). Pages: login, device
-  overview (fleet tiles, inventory with search and status filter, recent anomalies),
-  device detail (ranges 1 h–30 d, interface selector, traffic / utilization / link
-  status / CPU+memory / latency / loss charts with shaded anomalies, live points for
-  raw ranges, a latest/min/max table under each chart, anomaly timeline, interfaces,
-  syslog). Light and dark themes from the OS setting; validated chart palette; status
-  colours always with icon + label. Types generated from the OpenAPI schema.
-- nginx (unprivileged) serves the build, proxies REST + WebSocket on the same origin and
-  sets CSP, `X-Frame-Options`, `nosniff` and cache headers.
-- Tests: API unit + database + WebSocket tests; Vitest with Testing Library and MSW
-  (REST and WebSocket mocked at the network level); 4 new compose integration tests
-  (dashboard headers, login → browse → refresh through nginx, live sample over the
-  WebSocket, read-only role cannot read `users` or delete). `make bench-api`.
-- CI: frontend job (lint, Prettier, types, tests with coverage thresholds, build,
-  bundle size in the job summary), OpenAPI/types drift check, `web` image in the
-  multi-arch matrix. Pre-commit runs Prettier, ESLint and `tsc` on frontend files.
+Decisiones tomadas durante la fase:
 
-Decisions taken during the phase:
+- ADR-0012 (tokens). El WebSocket se autentica con su primer mensaje, nunca con un token
+  en la URL.
+- El estado del enlace agregado por buckets se muestra como **% de disponibilidad** (el
+  promedio de una serie 0/1 en un bucket), no como arriba/abajo.
+- Una gráfica por medida (nunca dos ejes Y); los pares Entrada/Salida y CPU/Memoria
+  comparten unidad.
+- La página de dispositivo se carga aparte para que el login y la vista general carguen
+  sin ECharts.
+- Los secretos vacíos que pasa compose (`VAR: ${VAR:-}`) cuentan como no definidos (bug
+  encontrado cuando la API arrancó por primera vez en compose).
+- Después de la revisión del dueño, el dashboard se tradujo al español (ver Decisiones →
+  Idioma), incluidos los nombres de los meses en ECharts y la hora en formato de 24
+  horas; los resúmenes de las anomalías del demo también están en español. Costo:
+  +1 kB gzip.
 
-- ADR-0012 (tokens). The WebSocket authenticates with its first message, never a URL
-  token.
-- Bucketed link status is shown as **availability %** (the average of a 0/1 series over
-  a bucket), not as up/down.
-- One chart per measure (never two y-axes); the In/Out and CPU/Memory pairs share a unit.
-- The device page is code-split so login and the overview load without ECharts.
-- Blank secrets passed by compose (`VAR: ${VAR:-}`) count as unset (bug found when the
-  API first started in compose).
-- After the owner's review the dashboard was translated to Spanish (see Decisions →
-  Language), including ECharts month names and 24-hour times; demo anomaly summaries
-  are written in Spanish too. Cost: +1 kB gzip.
+Pendiente / limitaciones conocidas:
 
-Pending / known limitations:
+- Sin `NETSIGHT_JWT_SECRET` en `.env`, cada reinicio de la API cierra la sesión de todos
+  (se genera una llave aleatoria). Defínelo en local para conservar las sesiones entre
+  `make up`.
+- Cerrar sesión borra la cookie del navegador, pero no revoca el token de refresco en el
+  servidor (ver ADR-0012).
+- Las vistas de 7 d / 30 d muestran ~2 días de datos en un stack nuevo (lo que dura el
+  backfill).
+- `alerts` está vacía hasta la Fase 4; el dashboard todavía no muestra alertas.
+- La administración de usuarios existe solo en la API (no hay página); el dashboard es
+  de solo lectura.
 
-- CI has still never run (no GitHub remote; visibility and license still open).
-- Without `NETSIGHT_JWT_SECRET` in `.env`, every API restart signs everyone out (a
-  random key is generated). Set it locally to keep sessions across `make up`.
-- Logout clears the browser's cookie but does not revoke the refresh token server-side
-  (see ADR-0012).
-- The 7 d / 30 d views show ~2 days of data on a fresh stack (backfill length).
-- `alerts` is empty until Phase 4; the dashboard does not show alerts yet.
-- Admin user management exists in the API only (no UI page); the dashboard is read-only.
+### 2026-12-21 / 23 — Fase 3 (detección de anomalías)
 
-### 2026-12-21 / 23 — Phase 3 (anomaly detection)
+Hecho (rama `feat/phase-3-detection`, fusionada a `main`):
 
-Done (branch `feat/phase-3-detection`):
+- `ml/` (paquete `netsight-ml`): modelo vectorizado de dispositivos (con prueba de
+  paridad contra el simulador), medido como mide el agente (contadores enteros, cargas
+  de CPU enteras, sondas de cinco ecos); tres splits etiquetados (entrenamiento /
+  validación / prueba) con semillas, flotas y parámetros de falla distintos; z-score
+  móvil, residuo STL e Isolation Forest sobre nueve features de ventana; calibración de
+  rareza por métrica sobre datos normales de entrenamiento; histéresis de dos de tres;
+  métrica por evento (ADR-0003) con tolerancia de 300 s y grupos de falsas alarmas que no
+  se encadenan; ajuste de umbrales en validación; NAB en un commit fijo con un manifiesto
+  SHA-256 (licencia MIT, sin copiarlo al repo); generador del reporte y gráficas.
+  `make train`, `make evaluate`, `make nab-download`.
+- El protocolo y la configuración congelada se versionaron **antes** de puntuar el set de
+  prueba (`99c3ea9`); el set de prueba se puntuó una vez (`a18c735`), y una segunda
+  corrida en la misma máquina reprodujo todos los números.
+- Worker `netsight-detector`: su propio grupo de consumidores creado al final del
+  stream, líneas base ajustadas con tres días de historia de la base al arrancar y
+  reajustadas después de cada medianoche UTC, series frías reintentadas a los 15 s y
+  luego con intervalos que se duplican hasta 10 minutos (un ajuste necesita historia
+  hasta 5 minutos antes del momento actual), escrituras de anomalías idempotentes con
+  resúmenes en español, eventos `anomalies.v1` que llevan la hora de entrada a Redis de la
+  muestra que abrió la anomalía (latencia de alerta de la Fase 4) y métricas de
+  Prometheus en el puerto 9104. ADR-0013.
+- El backfill del simulador ahora lleva el ruido de medición del agente, así que las
+  líneas base ajustadas con historia de backfill tienen la escala de los datos en vivo.
+- Imagen del backend: una etapa `model` entrena el bundle al construir la imagen, en la
+  arquitectura de la máquina que construye (73 s en 16 núcleos); servicio `detector` en
+  compose; job de Prometheus; umbral de cobertura de `ml/` en el CI; revisiones del
+  detector y de la detección en vivo en las pruebas de integración.
+- Dashboard: etiquetas en español para los tipos de anomalía del detector.
 
-- `ml/` (`netsight-ml` package): vectorised device model (parity-tested against the
-  simulator), measured the way the agent measures (whole-number counters, integer CPU
-  loads, five-echo probes); three labelled splits (train / validation / test) with
-  different seeds, fleets and fault parameters; rolling z-score, STL residual and an
-  Isolation Forest over nine window features; rarity calibration per metric on normal
-  training data; two-of-three hysteresis; event-level metric (ADR-0003) with a
-  300 s tolerance and non-chaining false-alarm groups; threshold tuning on validation;
-  NAB at a pinned commit with a SHA-256 manifest (MIT licence, not vendored); report
-  generator and figures. `make train`, `make evaluate`, `make nab-download`.
-- Protocol and frozen configuration committed **before** the test set was scored
-  (`99c3ea9`); the test set was scored once (`a18c735`), and a second run on the same
-  machine reproduced every number.
-- `netsight-detector` worker: own consumer group created at the stream tail, baselines
-  fitted from three days of database history at start-up and refitted after each UTC
-  midnight, cold series retried after 15 s and then at doubling intervals up to 10
-  minutes (a fit needs history up to 5 minutes before now), idempotent anomaly writes with
-  Spanish summaries, `anomalies.v1` events carrying the Redis entry time of the opening
-  sample (Phase 4 alert latency), Prometheus metrics on port 9104. ADR-0013.
-- The simulator backfill now carries the agent's measurement noise, so baselines fitted
-  on backfilled history have the live scale.
-- Backend image: a `model` stage trains the bundle at build time on the build machine's
-  architecture (73 s on 16 cores); compose `detector` service; Prometheus job; CI gate
-  for `ml/` coverage; detector and live-detection integration checks.
-- Dashboard: Spanish labels for the detector's anomaly kinds.
+Decisiones tomadas durante la fase:
 
-Decisions taken during the phase:
+- Los umbrales son rarezas (−log10 de la excedencia en datos normales de
+  entrenamiento), uno por detector, elegidos en validación; los empates se van al umbral
+  más alto.
+- Un solo Isolation Forest compartido por todas las familias de métricas, entrenado con
+  filas sin etiquetar y calibrado con filas limpias; las cinco iteraciones de diseño,
+  todas sobre validación, están en `docs/evaluation.md`.
+- Después de ver los resultados del test, el dueño eligió el z-score móvil como modelo
+  por defecto en línea (2026-12-23); `NETSIGHT_MODEL=iforest` corre el bosque. El
+  ADR-0013 registra por qué.
+- Las filas de NAB usan sin cambios la calibración y los umbrales sintéticos, más un
+  bosque por serie; no se calcula el puntaje oficial de NAB.
 
-- Thresholds are rarities (−log10 exceedance on normal training data), one per
-  detector, chosen on validation; ties go to the higher threshold.
-- One Isolation Forest shared by every metric family, trained on unlabelled rows and
-  calibrated on clean ones; five design iterations, all on validation, are listed in
+Pendiente / limitaciones conocidas:
+
+- La línea base STL diaria absorbe la falla de un día anterior a la misma hora
+  (documentado en `docs/evaluation.md`); para medir una corrección con honestidad hace
+  falta un split de prueba nuevo.
+- El entrenamiento no es idéntico bit a bit entre sistemas operativos (diferencias de
+  libm cambian el último dígito de los datos sintéticos): los números de Linux están en
   `docs/evaluation.md`.
-- After the test results, the owner chose the rolling z-score as the online default
-  (2026-12-23); `NETSIGHT_MODEL=iforest` runs the forest. ADR-0013 records why.
-- NAB rows use the synthetic calibration and thresholds unchanged, plus a per-series
-  forest; NAB's official score is not computed.
+- Cuando termina una anomalía, las features de ventana pueden reabrir en línea una
+  anomalía de seguimiento corta; la deduplicación de la Fase 4 tiene que absorberla.
+- Todas las métricas alarman en ambas direcciones. Las reglas de la Fase 4 no deberían
+  notificar "por debajo de lo normal" en jitter, RTT, pérdida ni tasas de error (la única
+  falsa alarma en vivo fue de ese tipo).
+- Nota del stack local: el stack tuvo un hueco de 4 días sin datos (equipo suspendido),
+  así que todas las series quedaron frías después de la actualización. El hueco se
+  rellenó con un backfill del simulador de una sola vez (2026-12-21 01:53 → 12-24 02:21,
+  pasos de 60 s). Después de un hueco largo, `make clean && make up` es la forma
+  documentada de empezar de nuevo (ADR-0013).
 
-Pending / known limitations:
+### 2026-12-23 — Repositorio, primeros CI e idioma
 
-- The daily STL baseline absorbs a previous day's fault at the same hour (documented in
-  `docs/evaluation.md`); fixes need a new test split to be measured honestly.
-- Training is not bit-identical across operating systems (libm differences change the
-  synthetic data at the last digit): see `docs/evaluation.md` for the Linux numbers.
-- After an anomaly ends, window features can reopen a short follow-up anomaly online;
-  Phase 4 deduplication must absorb it.
-- Every metric alarms in both directions. Phase 4 rules should not notify "below normal"
-  on jitter, RTT, loss or error rates (the one live false alarm was of this kind).
-- Local stack note: the stack had a 4-day data gap (host asleep), so every series was
-  cold after the upgrade. The gap was refilled with a one-off simulator backfill
-  (2026-12-21 01:53 → 12-24 02:21, 60 s steps). After a long gap, `make clean && make up`
-  is the documented way to start over (ADR-0013).
-- First CI runs (2026-12-23, GitHub Actions):
-  1. Every Python job failed at set-up: `astral-sh/setup-uv@v10` does not resolve, because
-     the action publishes no floating major tags after v7. Pinned to `v10.4.2`.
-  2. Lint, types, tests with coverage, OpenAPI, frontend and the four multi-arch images
-     passed. The compose integration test failed on the two detector tests: on a
-     fresh stack the detector started while the writer was still storing the backfill,
-     fitted nothing, and only retried after 10 minutes. Fixed with retries after 15 s
-     at doubling intervals and a history-freshness check (ADR-0013).
+- Primeros runs del CI (GitHub Actions):
+  1. Todos los jobs de Python fallaron al prepararse: `astral-sh/setup-uv@v10` no existe,
+     porque la acción no publica etiquetas de versión mayor después de v7. Se fijó a
+     `v10.4.2`.
+  2. Pasaron lint, tipos, pruebas con cobertura, OpenAPI, frontend y las cuatro
+     imágenes multi-arquitectura. La prueba de integración con compose falló en las dos
+     pruebas del detector: en un stack nuevo el detector arrancaba mientras el writer
+     todavía guardaba el backfill, no ajustaba nada y solo reintentaba 10 minutos
+     después. Se corrigió con reintentos a los 15 s con intervalos que se duplican y una
+     revisión de que la historia esté al día (ADR-0013). Antes de subirlo se comprobó en
+     un proyecto de compose nuevo y aislado (`netsight-ci`, otros puertos): el detector
+     se calentó 62 s después de arrancar y pasaron las 10 pruebas de integración.
+  3. Desde la corrección, el CI de `main` pasa completo (9 de 9 jobs; 281 pruebas de
+     Python; caída de enlace → anomalía en 17.1 s en el runner).
+- Por decisión del dueño, la documentación, la descripción del repo y los mensajes de
+  commit pasan a español; el código y sus comentarios siguen en inglés (ver Decisiones
+  → Idioma). El generador de `docs/evaluation.md` y las etiquetas de sus gráficas
+  también se pasaron a español, y `make evaluate` se volvió a correr para regenerarlos:
+  todos los números de calidad salieron idénticos; solo cambiaron los tiempos (la
+  latencia de inferencia dio p95 13.7 ms con el equipo cargado, contra 10.4 ms antes).

@@ -1,22 +1,24 @@
-# ADR-0011: S3/Parquet archival is deferred to Phase 5
+# ADR-0011: El archivo en S3/Parquet se pospone a la Fase 5
 
-- **Status:** Accepted
-- **Date:** 2026-12-18
+- **Estado:** Aceptado
+- **Fecha:** 2026-12-18
 
-## Context
+## Contexto
 
-The stack lists S3 with Parquet for historical data, but none of the MVP phases (1–4)
-requires it, and the project prioritises finished, measured features over breadth.
-TimescaleDB retention and continuous aggregates already cover the MVP's history needs.
+El stack incluye S3 con Parquet para el histórico, pero ninguna fase del MVP (1–4) lo
+necesita, y el proyecto prioriza funciones terminadas y medidas sobre la cantidad. La
+retención y los agregados continuos de TimescaleDB ya cubren las necesidades de
+historia del MVP.
 
-## Decision
+## Decisión
 
-- No archival job in the MVP.
-- In Phase 5, add an archiver that exports compressed chunks older than the raw
-  retention to Parquet on S3 (an S3-compatible endpoint can be used locally if needed).
+- No hay job de archivo en el MVP.
+- En la Fase 5 se agrega un archivador que exporta a Parquet en S3 los chunks
+  comprimidos más viejos que la retención de datos crudos (en local se puede usar un
+  endpoint compatible con S3 si hace falta).
 
-## Consequences
+## Consecuencias
 
-- One less service in the MVP compose stack.
-- Raw samples older than 30 days are only available as 5-minute and 1-hour aggregates
-  until Phase 5.
+- Un servicio menos en el stack de compose del MVP.
+- Las muestras crudas de más de 30 días solo están disponibles como agregados de 5
+  minutos y de 1 hora hasta la Fase 5.

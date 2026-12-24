@@ -56,11 +56,11 @@ GAP_INTERVALS = 20
 LEARN_MIN_SAMPLES = 288
 LOCAL_MODEL = "iforest_local"
 NAB_MODELS = (*MODELS, LOCAL_MODEL)
-NAB_LABELS = {
-    "zscore": "Rolling z-score (synthetic calibration)",
-    "stl": "STL residual (synthetic calibration)",
-    "iforest": "Isolation Forest (synthetic model)",
-    LOCAL_MODEL: "Isolation Forest (fitted on each NAB series)",
+NAB_LABELS = {  # shown in docs/evaluation.md (Spanish)
+    "zscore": "z-score móvil (calibración sintética)",
+    "stl": "Residuo STL (calibración sintética)",
+    "iforest": "Isolation Forest (modelo sintético)",
+    LOCAL_MODEL: "Isolation Forest (ajustado en cada serie de NAB)",
 }
 
 

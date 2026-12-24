@@ -1,28 +1,30 @@
-# ADR-0002: TimescaleDB self-managed on EC2 + EBS gp3, not Amazon RDS
+# ADR-0002: TimescaleDB autogestionado en EC2 + EBS gp3, no Amazon RDS
 
-- **Status:** Accepted
-- **Date:** 2026-12-18
+- **Estado:** Aceptado
+- **Fecha:** 2026-12-18
 
-## Context
+## Contexto
 
-NetSight stores metrics as time series and relies on TimescaleDB features: hypertables,
-native compression, retention policies and continuous aggregates. Amazon RDS for
-PostgreSQL does not support the TimescaleDB extension, so using RDS would mean giving up
-those features or reimplementing them by hand (partitioning, rollup jobs). Timescale's
-managed cloud service is outside the 30 USD/month budget for a portfolio project.
+NetSight guarda las métricas como series de tiempo y se apoya en funciones de
+TimescaleDB: hypertables, compresión nativa, políticas de retención y agregados
+continuos. Amazon RDS para PostgreSQL no soporta la extensión TimescaleDB, así que usar
+RDS obligaría a renunciar a esas funciones o a reimplementarlas a mano (particionado,
+jobs de agregación). El servicio administrado de Timescale queda fuera del presupuesto
+de 30 USD/mes de un proyecto de portafolio.
 
-## Decision
+## Decisión
 
-- Locally: the official `timescale/timescaledb` container in Docker Compose.
-- In AWS (Phase 5): the same container on an EC2 Graviton (t4g) instance with an
-  **EBS gp3** data volume. **No RDS.**
-- Schema, hypertables, policies and aggregates are created by Alembic migrations, so the
-  database is reproducible from code in any environment.
+- En local: el contenedor oficial `timescale/timescaledb` en Docker Compose.
+- En AWS (Fase 5): el mismo contenedor en una instancia EC2 Graviton (t4g) con un
+  volumen de datos **EBS gp3**. **Sin RDS.**
+- El esquema, las hypertables, las políticas y los agregados se crean con migraciones
+  de Alembic, así que la base se reproduce desde el código en cualquier entorno.
 
-## Consequences
+## Consecuencias
 
-- Same database behaviour in local and cloud environments.
-- We own backups, upgrades and monitoring: EBS snapshots (scheduled with Data Lifecycle
-  Manager) and Prometheus metrics for the database are part of Phase 5.
-- No automatic failover; acceptable for a single-AZ demo environment and documented as a
-  known limitation.
+- La base se comporta igual en local y en la nube.
+- Los respaldos, las actualizaciones y el monitoreo corren por nuestra cuenta: los
+  snapshots de EBS (programados con Data Lifecycle Manager) y las métricas de la base en
+  Prometheus son parte de la Fase 5.
+- No hay failover automático; es aceptable para un entorno de demo en una sola zona de
+  disponibilidad y queda documentado como limitación conocida.

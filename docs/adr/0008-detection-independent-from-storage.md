@@ -1,28 +1,30 @@
-# ADR-0008: The detection path does not depend on the storage path
+# ADR-0008: El camino de detección no depende del camino de almacenamiento
 
-- **Status:** Accepted; refined by [ADR-0013](0013-online-detector.md) (daily baseline
-  refit reads the database off the scoring path)
-- **Date:** 2026-12-18
+- **Estado:** Aceptado; precisado por el [ADR-0013](0013-online-detector.md) (el reajuste
+  diario de las líneas base lee la base de datos fuera del camino de puntuación)
+- **Fecha:** 2026-12-18
 
-## Context
+## Contexto
 
-The alert-latency target is p95 < 5 s from the moment a sample enters the pipeline to
-the moment the notification is sent. Database writes are batched for throughput and can
-slow down under load, during compression jobs or while the database restarts.
+La meta de latencia de alerta es p95 < 5 s desde que una muestra entra al pipeline hasta
+que se envía la notificación. Las escrituras a la base van en lotes para tener buen
+throughput y se pueden frenar bajo carga, durante los jobs de compresión o mientras la
+base se reinicia.
 
-## Decision
+## Decisión
 
-- The storage writer and the online detector are **separate consumer groups** on the same
-  `metrics.v1` stream. The detector never waits for, or reads back, the database to score
-  new samples.
-- The detector keeps a per-series ring buffer in memory and warms it up from the database
-  (or the simulator backfill) only at startup.
-- Pipeline entry time is the Redis stream entry id (server clock), so agent clock skew
-  does not affect the latency measurement.
+- El writer de almacenamiento y el detector en línea son **grupos de consumidores
+  separados** sobre el mismo stream `metrics.v1`. Para puntuar muestras nuevas, el
+  detector nunca espera a la base ni la vuelve a leer.
+- El detector mantiene en memoria un búfer circular por serie y lo calienta desde la
+  base (o desde el backfill del simulador) solo al arrancar.
+- La hora de entrada al pipeline es el id de la entrada del stream de Redis (reloj del
+  servidor), así que el desfase del reloj del agente no afecta la medición de latencia.
 
-## Consequences
+## Consecuencias
 
-- Alert latency is bounded by bus → detector → alerter → notifier, not by write
-  batching.
-- Detector state is lost on restart and rebuilt from history; until warm-up completes
-  the affected series are not scored, and this is logged and counted.
+- La latencia de alerta queda acotada por bus → detector → alerter → notificador, no por
+  los lotes de escritura.
+- El estado del detector se pierde al reiniciar y se reconstruye a partir de la
+  historia; mientras termina de calentarse, las series afectadas no se puntúan, y eso se
+  registra en el log y se cuenta.

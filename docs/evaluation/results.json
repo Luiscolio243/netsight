@@ -2,12 +2,12 @@
   "generated": "2026-12-24",
   "inference": {
     "batches": 400,
-    "p50_ms": 8.01,
-    "p95_ms": 10.41,
+    "p50_ms": 7.95,
+    "p95_ms": 13.7,
     "series_per_batch": 22
   },
   "model_card": {
-    "created": "2026-12-24T03:57:22+00:00",
+    "created": "2026-12-24T06:15:21+00:00",
     "families": {
       "cpu_pct": "cpu_mem",
       "if_in_bps": "traffic",
@@ -125,7 +125,7 @@
       "stl": 5.2,
       "zscore": 5.3
     },
-    "training_seconds": 203.9,
+    "training_seconds": 212.6,
     "validation_f1": {
       "iforest": 0.936,
       "stl": 0.8804,
@@ -135,10 +135,10 @@
   "nab": {
     "commit": "ea702d75cc2258d9d7dd35ca8e5e2539d71f3140",
     "labels": {
-      "iforest": "Isolation Forest (synthetic model)",
-      "iforest_local": "Isolation Forest (fitted on each NAB series)",
-      "stl": "STL residual (synthetic calibration)",
-      "zscore": "Rolling z-score (synthetic calibration)"
+      "iforest": "Isolation Forest (modelo sint\u00e9tico)",
+      "iforest_local": "Isolation Forest (ajustado en cada serie de NAB)",
+      "stl": "Residuo STL (calibraci\u00f3n sint\u00e9tica)",
+      "zscore": "z-score m\u00f3vil (calibraci\u00f3n sint\u00e9tica)"
     },
     "models": {
       "iforest": {
@@ -712,7 +712,7 @@
         }
       }
     },
-    "seconds": 79.1
+    "seconds": 80.2
   },
   "thresholds": {
     "iforest": 5.3,

@@ -5,9 +5,9 @@ UV ?= uv
 COMPOSE ?= docker compose
 
 .DEFAULT_GOAL := help
-.PHONY: help install lint fmt typecheck test cov cov-backend test-integration check \
+.PHONY: help install lint fmt typecheck test cov cov-backend cov-ml test-integration check \
         up down clean logs ps migrate bench-ingest bench-api agent-config seed-demo-anomalies \
-        api-types web-install web-dev web-test web-lint
+        api-types web-install web-dev web-test web-lint train evaluate nab-download
 
 help: ## List the available targets
 	@$(UV) run python scripts/make_help.py Makefile
@@ -35,6 +35,18 @@ cov: ## Unit tests with coverage report for all packages
 
 cov-backend: ## Coverage gate for backend/ (>= 70 %)
 	$(UV) run pytest backend/tests --cov=netsight_backend --cov-fail-under=70
+
+cov-ml: ## Coverage gate for ml/ (>= 70 %)
+	$(UV) run pytest ml/tests --cov=netsight_ml --cov-fail-under=70
+
+train: ## Train the detectors and write the model bundle to ml/.cache/model
+	$(UV) run netsight-ml train --out ml/.cache/model
+
+evaluate: ## Reproduce docs/evaluation.md: synthetic test set, NAB, inference latency
+	$(UV) run netsight-ml evaluate
+
+nab-download: ## Fetch and verify the NAB data (pinned commit, SHA-256 manifest)
+	$(UV) run netsight-ml nab-download
 
 check: lint typecheck test ## Everything CI runs before building images
 

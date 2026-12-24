@@ -116,7 +116,7 @@ def _facts(ctx: NoticeContext, tz: tzinfo, now: datetime) -> list[str]:
     if rarity is not None:
         lines.append(f"Rareza: {rarity}")
     if ctx.occurrences > 1:
-        lines.append(f"Ocurrencia número {ctx.occurrences} de esta alerta")
+        lines.append(f"Anomalías agrupadas en esta alerta: {ctx.occurrences}")
     return lines
 
 

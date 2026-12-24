@@ -309,8 +309,27 @@ async def test_link_down_pages_telegram_and_email(
 
     try:
         rows, waited = await eventually(delivered, timeout_s=150, every_s=1.0)
+        # The interface's traffic falls with the link (same poll or the next two): it is
+        # grouped under the link's alert, and nobody gets a second alert for it.
+        await asyncio.sleep(35)
+        others = await db.fetch(
+            """
+            SELECT dedup_key FROM alerts
+            WHERE dedup_key LIKE $1 AND dedup_key <> $2 AND fired_at >= to_timestamp($3)
+            """,
+            f"{device['name']}|{interface}|%",
+            key,
+            fault["start"],
+        )
+        grouped = await db.fetchval(
+            "SELECT occurrences FROM alerts WHERE dedup_key = $1 AND fired_at >= to_timestamp($2)",
+            key,
+            fault["start"],
+        )
     finally:
         await simulator.delete(f"/faults/{fault['id']}")
+    print(f"\nanomalies grouped under the link alert: {grouped}")
+    assert [r["dedup_key"] for r in others] == []
     latency = {r["channel"]: float(r["latency_s"]) for r in rows}
     print(f"\nlink_down paged after {waited:.1f}s; alert latency per channel: {latency}")
     assert set(latency) == {"email", "telegram"}

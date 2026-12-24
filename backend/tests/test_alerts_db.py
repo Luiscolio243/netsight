@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 from collections.abc import AsyncIterator
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -9,6 +10,7 @@ from zoneinfo import ZoneInfo
 
 import asyncpg
 import pytest
+from pydantic import SecretStr
 
 from netsight_backend.alerts.notify import DeliveryError
 from netsight_backend.alerts.rules import Channel, Rule, RuleSet
@@ -17,9 +19,19 @@ from netsight_backend.alerts.text import Message
 from netsight_backend.detection.describe import Severity
 from netsight_backend.detection.store import DetectorStore, NewAnomaly
 from netsight_backend.ingest.store import IngestStore
+from netsight_backend.settings import AlerterSettings
+from netsight_backend.workers import alerter as alerter_module
 from netsight_backend.workers.alerter import Alerter
+from netsight_common.bus import InMemoryBus
 from netsight_common.bus.base import Delivery
-from netsight_common.schemas import AnomalyEvent, MetricBatch, Sample, SyslogEvent, encode
+from netsight_common.schemas import (
+    AnomalyEvent,
+    MetricBatch,
+    Sample,
+    SyslogEvent,
+    Topic,
+    encode,
+)
 from netsight_ml.datasets import SeriesKey
 
 T0 = datetime(2026, 12, 20, 12, tzinfo=UTC)
@@ -63,13 +75,18 @@ async def detector(database_url: str) -> AsyncIterator[DetectorStore]:
 
 
 async def _anomaly(
-    detector: DetectorStore, at: datetime, severity: Severity = "warning"
+    detector: DetectorStore,
+    at: datetime,
+    severity: Severity = "warning",
+    *,
+    key: SeriesKey = KEY,
+    kind: str = "above_normal",
 ) -> AnomalyEvent:
     summary = "Tráfico de entrada en Gi0/1 por encima de lo normal: 9.0 Mbps frente a 1.0 Mbps"
     anomaly_id = await detector.open(
         NewAnomaly(
-            key=KEY,
-            kind="above_normal",
+            key=key,
+            kind=kind,
             severity=severity,
             score=6.0,
             started_at=at,
@@ -82,10 +99,10 @@ async def _anomaly(
     return AnomalyEvent(
         event="opened",
         anomaly_id=anomaly_id,
-        device=KEY.device,
-        interface=KEY.interface,
-        metric=KEY.metric,
-        kind="above_normal",
+        device=key.device,
+        interface=key.interface,
+        metric=key.metric,
+        kind=kind,
         severity=severity,
         score=6.0,
         value=9e6,
@@ -248,6 +265,58 @@ async def test_opened_after_its_anomaly_ended_is_recorded_silently(
         now=T0 + timedelta(minutes=6),
     )  # fmt: skip
     assert late.action == "no_alert"
+
+
+LINK = SeriesKey("r1", "Gi0/1", "if_oper_up")
+
+
+async def test_traffic_of_a_down_link_is_grouped_under_its_alert(
+    alerts: AlertStore, detector: DetectorStore, connection: asyncpg.Connection
+) -> None:
+    link = await _anomaly(detector, T0, "critical", key=LINK, kind="link_down")
+    fired = await _open(alerts, link, CRITICAL, now=T0)
+    assert fired.action == "fired"
+    # The same poll drags the interface's traffic down: a symptom, not news.
+    traffic = await _anomaly(detector, T0, key=SeriesKey("r1", "Gi0/1", "if_out_bps"))
+    grouped = await _open(alerts, traffic, now=T0 + timedelta(seconds=1))
+    assert (grouped.action, grouped.alert_id) == ("grouped", fired.alert_id)
+    assert grouped.immediate == []
+    again = await _open(alerts, traffic, now=T0 + timedelta(seconds=2))
+    assert again.action == "duplicate"
+    assert await connection.fetchval("SELECT count(*) FROM alerts") == 1
+    assert await connection.fetchval("SELECT occurrences FROM alerts") == 2
+    assert len(await _notices(connection)) == 2  # only the link's own
+    # The link coming back resolves the alert, even while traffic is still recovering;
+    # the traffic anomaly closing later changes nothing.
+    up = await _close(alerts, detector, link, T0 + timedelta(minutes=2))
+    assert up.action == "resolved"
+    late = await _close(alerts, detector, traffic, T0 + timedelta(minutes=3))
+    assert late.action == "no_alert"
+    row = await _one(connection, "SELECT status, resolved_at FROM alerts")
+    assert (row["status"], row["resolved_at"]) == ("resolved", T0 + timedelta(minutes=2))
+
+
+async def test_grouping_needs_the_same_interface_and_a_recent_link_alert(
+    alerts: AlertStore, detector: DetectorStore, connection: asyncpg.Connection
+) -> None:
+    link = await _anomaly(detector, T0, "critical", key=LINK, kind="link_down")
+    await _open(alerts, link, CRITICAL, now=T0)
+    await _close(alerts, detector, link, T0 + timedelta(minutes=1))
+    # Within the resolution hold the link is still the likely cause.
+    after = await _anomaly(detector, T0 + timedelta(minutes=4))
+    held = await _open(alerts, after, now=T0 + timedelta(minutes=5))
+    assert held.action == "grouped"
+    # Another interface, or the device itself, is a problem of its own.
+    other = await _anomaly(detector, T0, key=SeriesKey("r1", "Gi0/2", "if_in_bps"))
+    assert (await _open(alerts, other, now=T0 + timedelta(minutes=5))).action == "fired"
+    cpu = await _anomaly(detector, T0, key=SeriesKey("r1", None, "cpu_pct"))
+    assert (await _open(alerts, cpu, now=T0 + timedelta(minutes=5))).action == "fired"
+    # Past the hold, traffic trouble on the interface alerts again.
+    later = await _anomaly(
+        detector, T0 + timedelta(minutes=10), key=SeriesKey("r1", "Gi0/1", "if_out_bps")
+    )
+    assert (await _open(alerts, later, now=T0 + timedelta(minutes=10))).action == "fired"
+    assert await connection.fetchval("SELECT count(*) FROM alerts") == 4
 
 
 async def test_sweep_closes_anomalies_whose_closed_event_never_came(
@@ -500,3 +569,59 @@ def test_retry_delay_backs_off_and_honours_retry_after(alerts: AlertStore) -> No
     assert 16.0 <= worker.retry_delay(3) <= 24.0
     assert worker.retry_delay(30) <= 600 * 1.2
     assert worker.retry_delay(1, retry_after_s=42.0) == 42.0
+
+
+@pytest.mark.usefixtures("alerts")  # the device and its series
+async def test_run_consumes_delivers_sweeps_and_stops(
+    database_url: str,
+    detector: DetectorStore,
+    connection: asyncpg.Connection,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The whole worker: consumer, delivery workers, due and sweep loops, clean stop."""
+    bus = InMemoryBus()
+    telegram, email = FakeChannel("telegram"), FakeChannel("email")
+    monkeypatch.setattr(alerter_module, "create_bus", lambda _url: bus)
+    monkeypatch.setattr(
+        alerter_module, "build_notifiers", lambda _settings: {"telegram": telegram, "email": email}
+    )
+    settings = AlerterSettings(
+        database_url=SecretStr(database_url),
+        db_connect_timeout_s=10,
+        db_pool_size=2,
+        bus_url="memory://",
+        rules_path=RULES_FILE,
+        delivery_workers=2,
+        due_poll_s=0.05,
+        sweep_interval_s=0.05,
+        sweep_grace_s=0,
+    )
+    stop = asyncio.Event()
+    task = asyncio.create_task(alerter_module.run(settings, stop))
+    now = datetime.now(UTC)
+    event = await _anomaly(detector, now - timedelta(seconds=30), "critical")
+    try:
+        # The group is created at the end of the stream once the consumer starts: keep
+        # publishing (redelivery is harmless) until both channels have the notice.
+        for _ in range(200):
+            await bus.publish(Topic.ANOMALIES, encode(event))
+            await asyncio.sleep(0.05)
+            if telegram.sent and email.sent:
+                break
+        assert len(telegram.sent) == len(email.sent) == 1
+        # Its "closed" event never comes: the sweep resolves the alert.
+        await detector.close_anomaly(
+            event.anomaly_id, ended_at=now - timedelta(seconds=5), score=6.0,
+            severity="critical", details={},
+        )  # fmt: skip
+        for _ in range(200):
+            if await connection.fetchval("SELECT status FROM alerts") == "resolved":
+                break
+            await asyncio.sleep(0.05)
+        assert await connection.fetchval("SELECT status FROM alerts") == "resolved"
+    finally:
+        stop.set()
+        await asyncio.wait_for(task, timeout=10)
+    assert (
+        await connection.fetchval("SELECT count(*) FROM notifications WHERE status = 'sent'") == 2
+    )

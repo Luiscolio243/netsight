@@ -18,9 +18,12 @@ import asyncpg
 import numpy as np
 
 from netsight_backend.alerts.rules import Rule
+from netsight_common.metrics import Metric
 from netsight_common.schemas import AnomalyEvent
 
-Action = Literal["fired", "absorbed", "reopened", "duplicate", "resolved", "still_open", "no_alert"]
+Action = Literal[
+    "fired", "absorbed", "grouped", "reopened", "duplicate", "resolved", "still_open", "no_alert"
+]
 NoticeKind = Literal["fired", "escalated", "reopened", "resolved"]
 SEVERITY_RANK = {"info": 0, "warning": 1, "critical": 2}
 
@@ -41,6 +44,9 @@ VALUES ($1, $2, $3, $4, $5, $6, $7, $8, 'firing', $9, $10, $11, $12::text[], $11
 RETURNING id
 """
 _LINK = "INSERT INTO alert_anomalies (anomaly_id, alert_id, added_at) VALUES ($1, $2, $3)"
+_FOLLOW = """
+INSERT INTO alert_anomalies (anomaly_id, alert_id, added_at, open) VALUES ($1, $2, $3, false)
+"""
 _ABSORB = "UPDATE alerts SET occurrences = occurrences + 1, updated_at = $2 WHERE id = $1"
 _REOPEN = """
 UPDATE alerts
@@ -271,7 +277,9 @@ class AlertStore:
         now: datetime,
     ) -> Outcome:
         """Fire a new alert for the anomaly's series, or fold the anomaly into the alert that
-        is firing (or resolved less than ``cooldown_s`` ago) for it."""
+        is firing (or resolved less than ``cooldown_s`` ago) for it. An anomaly on an
+        interface whose link alert is firing (or resolved less than ``resolve_hold_s``
+        ago) is grouped under that alert instead, without a notice."""
         async with self._pool.acquire() as connection, connection.transaction():
             seen = await connection.fetchval(_SEEN, event.anomaly_id)
             if seen is not None:
@@ -279,6 +287,16 @@ class AlertStore:
             anomaly = await connection.fetchrow(_ANOMALY, event.anomaly_id)
             if anomaly is None or anomaly["device_id"] is None:
                 return Outcome("no_alert")
+            link = await self._link_alert(
+                connection, event, now - timedelta(seconds=resolve_hold_s)
+            )
+            if link is not None:
+                # The interface is down (or just came back): its traffic falling with it
+                # is a symptom. Group it under the link's alert without a notice; it does
+                # not keep that alert open, the link coming back resolves it.
+                await connection.execute(_FOLLOW, event.anomaly_id, link, now)
+                await connection.execute(_ABSORB, link, now)
+                return Outcome("grouped", link)
             key = dedup_key(event.device, event.interface, event.metric)
             # Already over: the alerter is catching up after downtime, or its "closed"
             # event was handled first. Record it for the history, but tell nobody about
@@ -298,6 +316,16 @@ class AlertStore:
                 outcome.scheduled.extend(closed.scheduled)
                 outcome.late = True
             return outcome
+
+    @staticmethod
+    async def _link_alert(connection: Any, event: AnomalyEvent, since: datetime) -> int | None:
+        """The alert of the event's interface link, if it is firing or resolved after
+        ``since``; ``None`` for the link itself and for device-level metrics."""
+        if event.interface is None or event.metric == Metric.IF_OPER_UP:
+            return None
+        key = dedup_key(event.device, event.interface, Metric.IF_OPER_UP)
+        row = await connection.fetchrow(_FIND, key, since)
+        return None if row is None else int(row["id"])
 
     async def _fire(  # noqa: PLR0917
         self, connection: Any, event: AnomalyEvent, rule: Rule, anomaly: Any, key: str,

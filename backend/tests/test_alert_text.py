@@ -146,7 +146,7 @@ def test_resolved_and_reopened_notices() -> None:
         _ctx(kind="reopened", occurrences=2), tz=TZ, dashboard_url="http://x", now=NOW
     )
     assert reopened.subject.startswith("[NetSight] 🔁 Volvió · CRÍTICA · ")
-    assert "Ocurrencia número 2 de esta alerta" in reopened.text
+    assert "Anomalías agrupadas en esta alerta: 2" in reopened.text
     escalated = render(_ctx(kind="escalated"), tz=TZ, dashboard_url="http://x", now=NOW)
     assert escalated.subject.startswith("[NetSight] ⬆️ Subió a CRÍTICA · ")
 

@@ -9,9 +9,12 @@ from typing import Any
 import aiosmtplib
 import httpx
 import pytest
+from pydantic import SecretStr
 
 from netsight_backend.alerts.notify import DeliveryError, EmailNotifier, TelegramNotifier
 from netsight_backend.alerts.text import Message
+from netsight_backend.settings import AlerterSettings
+from netsight_backend.workers.alerter import build_notifiers
 
 TOKEN = "123456:SECRET-token"
 PNG = b"\x89PNG\r\n\x1a\n" + b"\x00" * 32
@@ -200,3 +203,28 @@ async def test_smtp_errors_map_to_retry_or_give_up(monkeypatch: pytest.MonkeyPat
     with pytest.raises(DeliveryError) as raised:
         await _email().send(MESSAGE, None, key="k")
     assert not raised.value.permanent
+
+
+async def test_build_notifiers_enables_only_configured_channels() -> None:
+    assert build_notifiers(AlerterSettings(telegram_bot_token=None, smtp_host=None)) == {}
+    # A token without a chat, or a server without recipients, is not a channel.
+    assert (
+        build_notifiers(AlerterSettings(telegram_bot_token=SecretStr("t"), telegram_chat_id=None))
+        == {}
+    )
+    assert build_notifiers(AlerterSettings(smtp_host="mail", email_to=" , ")) == {}
+    both = build_notifiers(
+        AlerterSettings(
+            telegram_bot_token=SecretStr("123:abc"),
+            telegram_chat_id="-100",
+            smtp_host="mail",
+            smtp_password=SecretStr("secret"),
+            email_to="noc@x.test, ops@x.test",
+        )
+    )
+    try:
+        assert isinstance(both["telegram"], TelegramNotifier)
+        assert isinstance(both["email"], EmailNotifier)
+    finally:
+        for notifier in both.values():
+            await notifier.aclose()

@@ -20,7 +20,7 @@ from netsight_backend.detection.describe import (
 )
 from netsight_backend.detection.store import History, NewAnomaly
 from netsight_backend.workers import detector as detector_module
-from netsight_backend.workers.detector import Detector, _wait, fit_baselines
+from netsight_backend.workers.detector import Detector, _link_last, _wait, fit_baselines
 from netsight_common.bus import InMemoryBus
 from netsight_common.bus.base import Delivery
 from netsight_common.schemas import AnomalyEvent, MetricBatch, Sample, Topic, decode, encode
@@ -29,7 +29,7 @@ from netsight_ml.datasets import SeriesKey
 from netsight_ml.families import DEVICE_FAMILIES, Family
 from netsight_ml.features import Z_ROLL, baseline_track, batch_features
 from netsight_ml.models import BUNDLE_FORMAT, Bundle, Calibrator, fit_forest, forest_scores
-from netsight_ml.online import OnlineScorer
+from netsight_ml.online import OnlineScorer, Transition
 
 START = 1_767_225_600.0  # 2026-01-01 00:00 UTC
 
@@ -248,6 +248,27 @@ async def test_history_still_being_written_is_not_fitted(bundle: Bundle) -> None
     store._history = {CPU: History(t, x)}  # caught up
     assert await detector.load_baselines(at, only_cold=True) == 1
     assert detector.scorer.cold_series == 0
+
+
+def test_link_transitions_go_first_within_a_poll() -> None:
+    def tr(interface: str | None, metric: str) -> Transition:
+        return Transition(SeriesKey("r1", interface, metric), "open", 0.0, 0.0, 0.0, 1.0, 5.0, 5.0)
+
+    poll = [
+        tr("Gi0/1", "if_in_bps"),
+        tr(None, "cpu_pct"),
+        tr("Gi0/1", "if_oper_up"),
+        tr("Gi0/1", "if_out_bps"),
+        tr("Gi0/2", "if_oper_up"),
+    ]
+    ordered = [(x.key.interface, x.key.metric) for x in sorted(poll, key=_link_last)]
+    assert ordered == [
+        ("Gi0/1", "if_oper_up"),
+        ("Gi0/2", "if_oper_up"),
+        ("Gi0/1", "if_in_bps"),
+        (None, "cpu_pct"),
+        ("Gi0/1", "if_out_bps"),
+    ]
 
 
 async def test_wait_returns_early_on_stop() -> None:

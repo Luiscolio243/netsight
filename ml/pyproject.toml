@@ -1,0 +1,28 @@
+[project]
+name = "netsight-ml"
+version = "0.1.0"
+description = "NetSight anomaly detection: synthetic datasets, features, models and event-level evaluation"
+requires-python = ">=3.12,<3.13"
+dependencies = [
+    "joblib>=1.5",
+    "netsight-common",
+    "numpy>=2.5",
+    "scikit-learn>=1.10",
+    "statsmodels>=0.15",
+]
+
+[project.optional-dependencies]
+# Only for `make evaluate` (plots); never installed in the service images.
+eval = [
+    "matplotlib>=3.11",
+]
+
+[project.scripts]
+netsight-ml = "netsight_ml.cli:main"
+
+[tool.uv.sources]
+netsight-common = { workspace = true }
+
+[build-system]
+requires = ["uv_build>=0.14.0,<0.15"]
+build-backend = "uv_build"

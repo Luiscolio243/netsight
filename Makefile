@@ -7,7 +7,8 @@ COMPOSE ?= docker compose
 .DEFAULT_GOAL := help
 .PHONY: help install lint fmt typecheck test cov cov-backend cov-ml test-integration check \
         up down clean logs ps migrate bench-ingest bench-api agent-config seed-demo-anomalies \
-        api-types web-install web-dev web-test web-lint train evaluate nab-download
+        api-types web-install web-dev web-test web-lint train evaluate nab-download \
+        live-detection
 
 help: ## List the available targets
 	@$(UV) run python scripts/make_help.py Makefile
@@ -76,6 +77,9 @@ bench-ingest: ## Measure the maximum sustained ingestion rate (stack must be up)
 
 bench-api: ## Measure API latency and live push lag (stack must be up)
 	$(UV) run python scripts/bench_api.py
+
+live-detection: ## Score the running detector against the simulator's fault log (last hour)
+	$(UV) run python scripts/live_detection.py
 
 seed-demo-anomalies: ## Load the simulator's faults as ground-truth anomalies (demo only)
 	$(COMPOSE) run --rm --no-deps api netsight-seed-demo

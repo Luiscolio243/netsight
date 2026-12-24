@@ -56,7 +56,7 @@ class DetectorSettings(DatabaseSettings):
     metrics_port: int = 9104
     model_path: Path = Path("/opt/netsight/model/bundle.joblib")
     """Model bundle built into the image by ``netsight-ml train`` (only load your own)."""
-    model: Literal["iforest", "stl", "zscore"] = "iforest"
+    model: Literal["iforest", "stl", "zscore"] = "zscore"
     rewarm_interval_s: float = Field(default=600.0, ge=10)
     """How often series without a baseline (new or with missing history) are retried."""
     refit_delay_s: float = Field(default=120.0, ge=0)

@@ -8,8 +8,8 @@
 - **Phase:** 3 — Anomaly detection — **closed** (2026-12-23), branch
   `feat/phase-3-detection`, merged into `main`.
 - **Next:** Phase 4 — Alerts. Present a short plan and wait for the owner's go-ahead
-  before writing code. Open question for the owner: which model the online detector
-  runs by default (see Phase 3 log).
+  before writing code. The online detector runs the rolling z-score by default (owner
+  decision, 2026-12-23).
 
 ## Phase checklist
 
@@ -249,16 +249,13 @@ Decisions taken during the phase:
 - One Isolation Forest shared by every metric family, trained on unlabelled rows and
   calibrated on clean ones; five design iterations, all on validation, are listed in
   `docs/evaluation.md`.
-- The online detector runs `iforest` by default as planned; `NETSIGHT_MODEL=zscore`
-  switches it (see the results below).
+- After the test results, the owner chose the rolling z-score as the online default
+  (2026-12-23); `NETSIGHT_MODEL=iforest` runs the forest. ADR-0013 records why.
 - NAB rows use the synthetic calibration and thresholds unchanged, plus a per-series
   forest; NAB's official score is not computed.
 
 Pending / known limitations:
 
-- **Owner decision:** default online model. On the test set the rolling z-score beats
-  the Isolation Forest (F1 0.955 vs 0.870, 12 vs 38 false-alarm events, every
-  degradation flagged during the fault vs 8 of 22 only after it ended).
 - The daily STL baseline absorbs a previous day's fault at the same hour (documented in
   `docs/evaluation.md`); fixes need a new test split to be measured honestly.
 - Training is not bit-identical across operating systems (libm differences change the

@@ -117,3 +117,30 @@ async def test_poller_rates_match_the_simulated_traffic(
     assert rates[("snmp_up", None)] == 1.0
     assert rates[("cpu_pct", None)] == pytest.approx(state.cpu_pct, abs=1.0)
     assert rates[("mem_used_pct", None)] == pytest.approx(state.mem_used_pct, abs=0.1)
+
+
+async def test_waking_up_after_days_suspended_reports_no_false_rates(
+    device: tuple[VirtualSnmpAgent, DeviceModel], client: PysnmpClient
+) -> None:
+    agent, model = device
+    state = model.state_at(T0)
+    counters = DeviceCounters()
+    clock = {"agent": 0.0, "device": 1000.0}
+    poller = SnmpPoller(client, agent_id="test", monotonic=lambda: clock["agent"])
+    polled = PolledDevice(name=model.spec.name, target=_target(agent, "2c"), address="127.0.0.1")
+
+    async def poll_after(device_s: float, agent_s: float) -> dict[tuple[str, str | None], float]:
+        counters.advance(state, device_s)
+        clock["device"] += device_s
+        clock["agent"] += agent_s
+        agent.mib.update(build_mib(model.spec, state, counters, round(clock["device"] * 100)))
+        return {(s.metric, s.interface): s.value for s in (await poller.poll(polled)).samples}
+
+    await poll_after(15.0, 15.0)
+    for woken in (await poll_after(321_111.0, 14.4), await poll_after(15.0, 15.0)):
+        assert woken[("snmp_up", None)] == 1.0
+        assert not [key for key in woken if key[0] in {"if_in_bps", "if_in_errors_ps"}]
+    rates = await poll_after(15.0, 15.0)
+    for iface in model.spec.interfaces:
+        expected = state.interfaces[iface.name].in_bps
+        assert rates[("if_in_bps", iface.name)] == pytest.approx(expected, rel=1e-6, abs=8.0)

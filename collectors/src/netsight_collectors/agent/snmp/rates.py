@@ -1,4 +1,4 @@
-"""Counter-to-rate conversion with wrap and reset handling (ADR-0005)."""
+"""Counter-to-rate conversion with wrap and reset handling (ADR-0005, ADR-0015)."""
 
 from __future__ import annotations
 
@@ -32,8 +32,14 @@ class RateTracker:
         self._last: dict[Hashable, tuple[int, float]] = {}
 
     def rate(self, key: Hashable, value: int, now: float, *, bits: int) -> float | None:
-        """Per-second rate since the previous read of ``key`` (``None`` on the first read)."""
+        """Per-second rate since the previous read of ``key`` (``None`` on the first read).
+
+        ``now`` is on the clock that runs with the counter (the device's uptime). While it
+        does not advance, the older read is kept and its increase counts later.
+        """
         previous = self._last.get(key)
+        if previous is not None and now == previous[1]:
+            return None
         self._last[key] = (value, now)
         if previous is None:
             return None

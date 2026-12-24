@@ -5,7 +5,7 @@ from __future__ import annotations
 import statistics
 import time
 from collections.abc import Callable, Mapping
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from datetime import datetime
 
 import structlog
@@ -26,6 +26,18 @@ POLL_SECONDS = Histogram(
     "Duration of one SNMP poll of one device",
     buckets=(0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1, 2.5, 5, 10),
 )
+RATE_RESETS = Counter(
+    "netsight_agent_snmp_rate_resets_total",
+    "Times the previous counters of a device were dropped instead of turned into rates",
+    ["reason"],
+)
+
+TICKS_PER_S = 100
+"""``sysUpTime`` counts hundredths of a second."""
+CLOCK_TOLERANCE_S = 5.0
+"""Largest difference between the time the device and the agent saw pass between two polls.
+Beyond it one of them stopped (the agent's host was suspended) or restarted. Rates use the
+device clock, so a smaller difference does not distort them."""
 
 IF_COLUMNS: tuple[oids.Oid, ...] = (
     oids.IF_NAME,
@@ -69,8 +81,10 @@ class PolledDevice:
 
 @dataclass(slots=True)
 class _DeviceMemory:
-    uptime_ticks: int | None = None
-    interface_names: dict[oids.Oid, str] = field(default_factory=dict)
+    """Both clocks at the last successful poll of a device."""
+
+    uptime_ticks: int | None
+    agent_s: float
 
 
 def _int(value: SnmpValue) -> int | None:
@@ -101,8 +115,11 @@ class SnmpPoller:
         ts = self._now()
         started = time.perf_counter()
         try:
-            scalars = await self._client.get(device.target, [oids.SYS_UPTIME])
+            # Uptime right after the counters: if the agent is suspended between the two
+            # requests, this poll already shows it and its counters are not kept.
             if_table = await self._client.walk(device.target, IF_COLUMNS)
+            scalars = await self._client.get(device.target, [oids.SYS_UPTIME])
+            agent_s = self._monotonic()
             host_table = await self._client.walk(device.target, HOST_COLUMNS)
         except SnmpError as exc:
             POLLS.labels("error").inc()
@@ -110,19 +127,14 @@ class SnmpPoller:
             return self._batch(device, ts, [Sample(metric=Metric.SNMP_UP, value=0.0)])
         finally:
             POLL_SECONDS.observe(time.perf_counter() - started)
-        now = self._monotonic()
-        memory = self._memory.setdefault(device.name, _DeviceMemory())
 
         samples = [Sample(metric=Metric.SNMP_UP, value=1.0)]
         uptime = _int(scalars.get(oids.SYS_UPTIME))
         if uptime is not None:
-            if memory.uptime_ticks is not None and uptime < memory.uptime_ticks:
-                log.info("device_rebooted", device=device.name)
-                self._rates.forget(device.name)
-            memory.uptime_ticks = uptime
-            samples.append(Sample(metric=Metric.UPTIME_S, value=uptime / 100.0))
+            samples.append(Sample(metric=Metric.UPTIME_S, value=uptime / TICKS_PER_S))
         samples.extend(self._host_samples(host_table))
-        samples.extend(self._interface_samples(device, if_table, now))
+        read_at = self._counter_time(device.name, uptime, agent_s)
+        samples.extend(self._interface_samples(device, if_table, read_at))
         POLLS.labels("ok").inc()
         return self._batch(device, ts, samples)
 
@@ -159,6 +171,42 @@ class SnmpPoller:
             interfaces=tuple(interfaces),
         )
 
+    def _counter_time(self, device: str, uptime: int | None, agent_s: float) -> float | None:
+        """When the counters of this poll were read, on the clock that times the rates.
+
+        That clock is the device's ``sysUpTime``: it runs with the counters, while the
+        agent's monotonic clock stops when its host is suspended. Devices that do not
+        report it use the agent's clock. ``None`` means the counters must not be used.
+        """
+        previous = self._memory.get(device)
+        self._memory[device] = _DeviceMemory(uptime, agent_s)
+        read_at = agent_s if uptime is None else uptime / TICKS_PER_S
+        if previous is None:
+            return read_at
+        if uptime is None or previous.uptime_ticks is None:
+            if uptime != previous.uptime_ticks:  # started or stopped reporting uptime
+                self._reset_rates(device, "clock_changed")
+            return read_at
+        if uptime < previous.uptime_ticks:
+            self._reset_rates(device, "reboot")
+            return read_at
+        device_elapsed_s = (uptime - previous.uptime_ticks) / TICKS_PER_S
+        agent_elapsed_s = agent_s - previous.agent_s
+        if abs(device_elapsed_s - agent_elapsed_s) > CLOCK_TOLERANCE_S:
+            self._reset_rates(
+                device,
+                "clock_mismatch",
+                device_elapsed_s=round(device_elapsed_s, 2),
+                agent_elapsed_s=round(agent_elapsed_s, 2),
+            )
+            return None
+        return read_at
+
+    def _reset_rates(self, device: str, reason: str, **details: float) -> None:
+        self._rates.forget(device)
+        RATE_RESETS.labels(reason).inc()
+        log.info("snmp_rates_reset", device=device, reason=reason, **details)
+
     def _batch(self, device: PolledDevice, ts: datetime, samples: list[Sample]) -> MetricBatch:
         return MetricBatch(
             device=device.name, ts=ts, source="snmp", agent=self._agent_id, samples=tuple(samples)
@@ -194,7 +242,7 @@ class SnmpPoller:
         self,
         device: PolledDevice,
         table: Mapping[oids.Oid, Mapping[oids.Oid, SnmpValue]],
-        now: float,
+        read_at: float | None,
     ) -> list[Sample]:
         samples = []
         for index in sorted(table[oids.IF_DESCR].keys() | table[oids.IF_NAME].keys()):
@@ -205,12 +253,14 @@ class SnmpPoller:
             if oper is not None:
                 up = 1.0 if oper == oids.IF_OPER_UP else 0.0
                 samples.append(Sample(metric=Metric.IF_OPER_UP, value=up, interface=name))
+            if read_at is None:
+                continue
             speed_mbps = _int(table[oids.IF_HIGH_SPEED].get(index))
             for column, metric, bits, factor in _COUNTERS:
                 raw = _int(table[column].get(index))
                 if raw is None:
                     continue
-                rate = self._rates.rate((device.name, index, column), raw, now, bits=bits)
+                rate = self._rates.rate((device.name, index, column), raw, read_at, bits=bits)
                 if rate is None:
                     continue
                 value = rate * factor

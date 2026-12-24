@@ -10,8 +10,9 @@ make evaluate   # ~10 min on 16 cores: trains, tunes, scores the test set once, 
 It regenerates the datasets from fixed seeds, trains the models, picks thresholds on the
 validation set, scores the test set, downloads NAB at a pinned commit (SHA-256 checked),
 measures online inference latency, and rewrites the results block of this file plus
-`docs/evaluation/results.json` and the figures. Same seeds and library versions give the
-same numbers.
+`docs/evaluation/results.json` and the figures. Same seeds, library versions and
+platform give the same numbers; across operating systems the Isolation Forest row moves
+(see *Platform sensitivity* below).
 
 ## Results
 
@@ -75,7 +76,7 @@ Features and Isolation Forest scores for one device poll (22 series), single thr
 ## Reading the results
 
 _Written after the single test-set run; nothing above the protocol was changed
-because of it. Re-running `make evaluate` reproduces the same numbers._
+because of it. Re-running `make evaluate` on the same machine reproduced every number._
 
 * **Target met, but not by the best detector.** The Isolation Forest reaches F1 0.870 on
   the test set (target ≥ 0.85). The rolling z-score baseline is better on every measure.
@@ -105,6 +106,29 @@ because of it. Re-running `make evaluate` reproduces the same numbers._
   delays are measured from the start of each NAB window. NAB windows are centred on the
   labelled point and span 10 % of the series divided among its anomalies, so hours of
   "delay" mostly reflect window width, not slowness.
+
+* **Platform sensitivity.** The results block was generated on Windows 11 (x86_64).
+  The same commit, run in a Linux container (`python:3.12.16-slim-trixie`, the base
+  of the service images), gives:
+
+  | | Windows (block above) | Linux (service images) |
+  |---|---:|---:|
+  | Rolling z-score, test F1 / NAB F1 | 0.955 / 0.333 | 0.955 / 0.333 |
+  | STL residual, test F1 / NAB F1 | 0.833 / 0.038 | 0.833 / 0.038 |
+  | Isolation Forest, validation F1 | 0.936 | 0.945 |
+  | Isolation Forest, test F1 (P / R) | 0.870 (0.770 / 1.000) | 0.898 (0.814 / 1.000) |
+  | Isolation Forest, false-alarm events | 38 | 29 |
+  | Isolation Forest, degradations flagged only after the end | 8 / 22 | 4 / 22 |
+  | Isolation Forest, delay p95 | 89 min | 60 min |
+  | Isolation Forest, NAB F1 | 0.232 | 0.255 |
+
+  The thresholds are the same. The platforms' numeric libraries differ in the last
+  digits (the STL fits use LAPACK), which slightly changes the features the forest is
+  trained on. The forest is sensitive to that; the two baselines are not. Read the
+  forest's test F1 as roughly 0.87–0.90 rather than as one exact number. The bundle
+  in the backend image is trained on Linux, so the Linux column describes the deployed
+  model; its `model-card.json` records the Linux validation scores. The Linux results
+  are in `docs/evaluation/results-linux.json`.
 
 Not done (each would need a new test split, with new seeds, to be measured honestly):
 leave the samples of anomalies the detector opened out of the next baseline refit;

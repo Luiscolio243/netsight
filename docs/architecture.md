@@ -207,19 +207,27 @@ The traffic and fault models live in the shared package (`netsight_common.synth`
 so the online simulator and the offline labelled dataset generator in `ml/` use the
 same generative process, with different seeds and parameters for train vs test.
 
-## 7. Anomaly detection (outline — detailed plan in Phase 3)
+## 7. Anomaly detection
 
-- Baselines: rolling z-score, STL residual. Main model: Isolation Forest on window
-  features (mean, std, rate of change, seasonal component).
-- **Event-level evaluation** with an explicit tolerance window: a true fault event is
-  detected if at least one alarm falls inside `[start, end + tolerance]`; alarms outside
-  every window are grouped into false-positive events. Precision, recall and F1 are
-  computed over events, not points. Detection delay = first alarm − true start.
-  The exact definition will be written in `docs/evaluation.md` (ADR-0003).
-- Train and test synthetic sets use different seeds **and** different fault parameters
-  (amplitudes, durations, time of day).
-- NAB is downloaded by a script at evaluation time and **not vendored** (the NAB
-  repository is AGPL-3.0). Its result is reported whatever it is.
+Full protocol, configuration and results: [`docs/evaluation.md`](evaluation.md).
+
+- Baselines: rolling z-score (one hour) and the STL residual against a daily baseline
+  refitted every UTC midnight. Main model: one Isolation Forest over nine window
+  features normalised by each series' baseline (residual, its short and long means,
+  volatility, level change, share of exceedances, state flips, rolling z, time of day).
+- Scores become a **rarity** (−log10 of how often normal training data scores as high),
+  calibrated per metric, so one threshold per detector means the same for every metric.
+  An anomaly opens when two of the last three samples exceed it and closes after four
+  quiet samples.
+- **Event-level evaluation** (ADR-0003): a fault is detected if an anomaly opens on an
+  affected series within `[start, end + 300 s]`; other openings are grouped into
+  false-positive events. Detection delay = first opening − true start.
+- Train, validation and test synthetic sets use different seeds **and** fault
+  parameters; thresholds are chosen on validation; the test set is scored once.
+- NAB is downloaded at evaluation time at a pinned commit, checked against a SHA-256
+  manifest and **not vendored** (MIT licence; the repository stays the source of the
+  data). Its result is reported whatever it is.
+- Online, `netsight-detector` runs the same code one poll at a time (ADR-0013).
 - `make evaluate` reproduces every number in `docs/evaluation.md`.
 
 ## 8. Timestamps and latency definitions

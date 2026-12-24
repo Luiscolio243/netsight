@@ -67,6 +67,20 @@ async def test_group_created_late_sees_retained_messages(bus: MessageBus, topic:
     assert [d.payload for d in deliveries] == [b"early"]
 
 
+async def test_group_created_from_latest_skips_retained_messages(
+    bus: MessageBus, topic: str
+) -> None:
+    await bus.publish(topic, b"history")
+    await bus.ensure_group(topic, "live", from_latest=True)
+    await bus.publish(topic, b"new")
+    deliveries = await bus.read_group(topic, "live", "c1", count=10, block_ms=10)
+    assert [d.payload for d in deliveries] == [b"new"]
+    await bus.ensure_group(topic, "live", from_latest=True)  # existing: keeps its position
+    await bus.publish(topic, b"newer")
+    deliveries = await bus.read_group(topic, "live", "c1", count=10, block_ms=10)
+    assert [d.payload for d in deliveries] == [b"newer"]
+
+
 async def test_ensure_group_is_idempotent(bus: MessageBus, topic: str) -> None:
     await bus.ensure_group(topic, "g")
     await bus.publish(topic, b"x")

@@ -20,6 +20,7 @@ class Topic(StrEnum):
     METRICS = "metrics.v1"
     INVENTORY = "inventory.v1"
     SYSLOG = "syslog.v1"
+    ANOMALIES = "anomalies.v1"
 
 
 def dead_letter_topic(topic: str) -> str:
@@ -91,6 +92,30 @@ class SyslogEvent(_Message):
 class SyslogBatch(_Message):
     agent: str = Field(min_length=1, max_length=128)
     events: tuple[SyslogEvent, ...] = Field(min_length=1)
+
+
+class AnomalyEvent(_Message):
+    """An anomaly the online detector opened or closed (``anomalies.v1``)."""
+
+    event: Literal["opened", "closed"]
+    anomaly_id: int = Field(ge=1)
+    """Row id in the ``anomalies`` table."""
+    device: DeviceName
+    interface: InterfaceName | None = None
+    metric: MetricName
+    kind: str = Field(min_length=1, max_length=64)
+    severity: Literal["info", "warning", "critical"]
+    score: float = Field(allow_inf_nan=False)
+    """Peak rarity so far: -log10 of how often normal data scores this high."""
+    value: float = Field(allow_inf_nan=False)
+    expected: float = Field(allow_inf_nan=False)
+    started_at: UtcDatetime
+    ended_at: UtcDatetime | None = None
+    detected_at: UtcDatetime
+    sample_ingested_at: UtcDatetime
+    """When the sample that opened (or closed) the anomaly entered the pipeline: the
+    start of the alert-latency measurement."""
+    summary: str = Field(max_length=1024)
 
 
 class DeadLetter(_Message):

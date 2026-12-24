@@ -69,6 +69,8 @@ class ConsumerOptions:
     max_attempts: int = 5
     retry_backoff_s: float = 1.0
     retry_backoff_max_s: float = 30.0
+    from_latest: bool = False
+    """A group created by this consumer skips the messages already in the topic."""
 
 
 class StreamConsumer:
@@ -94,7 +96,9 @@ class StreamConsumer:
     async def run(self, stop: asyncio.Event) -> None:
         while not stop.is_set():  # the broker may still be starting
             try:
-                await self._bus.ensure_group(self._topic, self._group)
+                await self._bus.ensure_group(
+                    self._topic, self._group, from_latest=self._opts.from_latest
+                )
                 break
             except BusError as exc:
                 self._log.warning("bus_unavailable", error=str(exc))

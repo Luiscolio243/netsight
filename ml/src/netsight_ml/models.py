@@ -33,9 +33,9 @@ from netsight_ml.families import Family
 from netsight_ml.synth_np import Floats
 
 MODELS = ("zscore", "stl", "iforest")
-MODEL_LABELS = {
-    "zscore": "Rolling z-score",
-    "stl": "STL residual",
+MODEL_LABELS = {  # shown in docs/evaluation.md (Spanish)
+    "zscore": "z-score móvil",
+    "stl": "Residuo STL",
     "iforest": "Isolation Forest",
 }
 FOREST_TREES = 100

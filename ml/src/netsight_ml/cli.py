@@ -139,7 +139,9 @@ def _example(out: Path, bundle: Bundle, test: SplitRun) -> None:
             expected=track.expected[keep],
             fault=(fault.start, fault.end),
             opened=opened,
-            title=f"Test fault: degradation on {fault.device} (magnitude {fault.magnitude:.2f})",
+            title=(
+                f"Falla de prueba: degradación en {fault.device} (magnitud {fault.magnitude:.2f})"
+            ),
             unit="CPU (%)",
             path=out / "example-degradation.png",
         )

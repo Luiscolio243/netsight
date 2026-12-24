@@ -1,0 +1,38 @@
+{
+  "measured_at": "2026-12-24T05:26:33+00:00",
+  "since": "2026-12-24T04:27:00+00:00",
+  "hours": 0.99,
+  "devices": 10,
+  "faults": 5,
+  "injected": 4,
+  "detected": 5,
+  "anomalies_opened": 12,
+  "false_positive_events": 1,
+  "false_positive_events_per_device_hour": 0.101,
+  "precision": 0.833,
+  "recall": 1.0,
+  "f1": 0.909,
+  "delay_median_s": 24.8,
+  "delay_max_s": 146.6,
+  "recall_by_kind": {
+    "flapping": [
+      1,
+      1
+    ],
+    "link_down": [
+      4,
+      4
+    ]
+  },
+  "in_progress": [
+    {
+      "kind": "link_down",
+      "device": "core-rtr-05",
+      "interface": "Te0/0/2",
+      "started": "2026-12-24T05:10:58+00:00",
+      "detected_after_s": 20.6
+    }
+  ],
+  "tolerance_s": 300.0,
+  "gap_s": 300.0
+}

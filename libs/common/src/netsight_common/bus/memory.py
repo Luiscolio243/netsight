@@ -83,9 +83,10 @@ class InMemoryBus:
             self._changed.notify_all()
         return ids
 
-    async def ensure_group(self, topic: str, group: str) -> None:
+    async def ensure_group(self, topic: str, group: str, *, from_latest: bool = False) -> None:
         stream = self._stream(topic)
-        stream.groups.setdefault(group, _Group(next_index=stream.first_index))
+        start = stream.first_index + len(stream.entries) if from_latest else stream.first_index
+        stream.groups.setdefault(group, _Group(next_index=start))
 
     async def read_group(
         self, topic: str, group: str, consumer: str, *, count: int, block_ms: int

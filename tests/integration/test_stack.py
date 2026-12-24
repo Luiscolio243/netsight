@@ -24,6 +24,7 @@ DATABASE_URL = os.environ.get(
 SIMULATOR_URL = os.environ.get("NETSIGHT_IT_SIMULATOR_URL", "http://127.0.0.1:8091")
 PROMETHEUS_URL = os.environ.get("NETSIGHT_IT_PROMETHEUS_URL", "http://127.0.0.1:9090")
 WRITER_METRICS_URL = os.environ.get("NETSIGHT_IT_WRITER_URL", "http://127.0.0.1:9103/metrics")
+DETECTOR_METRICS_URL = os.environ.get("NETSIGHT_IT_DETECTOR_URL", "http://127.0.0.1:9104/metrics")
 
 
 @pytest.fixture
@@ -163,6 +164,7 @@ async def test_pipeline_metrics_are_scraped() -> None:
         "simulator": "up",
         "prometheus": "up",
         "api": "up",
+        "detector": "up",
     }
     dead = [
         line
@@ -170,3 +172,66 @@ async def test_pipeline_metrics_are_scraped() -> None:
         if line.startswith("netsight_bus_dead_lettered_total{") and not line.endswith(" 0.0")
     ]
     assert dead == [], f"messages were dead-lettered: {dead}"
+
+
+def _gauge(text: str, name: str) -> float:
+    for line in text.splitlines():
+        if line.startswith(f"{name} "):
+            return float(line.split()[1])
+    raise AssertionError(f"{name} not exported")
+
+
+async def test_detector_is_warm_after_start() -> None:
+    async with httpx.AsyncClient(timeout=10) as client:
+        text = (await client.get(DETECTOR_METRICS_URL)).text
+    series = _gauge(text, "netsight_detector_series")
+    cold = _gauge(text, "netsight_detector_cold_series")
+    print(f"\ndetector tracks {series:.0f} series, {cold:.0f} cold")
+    assert series > 0
+    assert cold <= 0.1 * series, "baselines were not fitted from the backfilled history"
+
+
+async def test_detector_flags_an_injected_link_down(
+    db: asyncpg.Connection, simulator: httpx.AsyncClient
+) -> None:
+    device = (await simulator.get("/devices")).json()[-2]
+    interface = device["interfaces"][1]["name"]
+    response = await simulator.post(
+        "/faults",
+        json={
+            "device": device["name"],
+            "kind": "link_down",
+            "interface": interface,
+            "duration_s": 180,
+        },
+    )
+    assert response.status_code == 201, response.text
+    fault = response.json()
+
+    async def opened() -> asyncpg.Record | None:
+        row: asyncpg.Record | None = await db.fetchrow(
+            """
+            SELECT a.kind, a.severity, a.summary, a.started_at, a.detected_at
+            FROM anomalies a
+            JOIN devices d ON d.id = a.device_id
+            JOIN interfaces i ON i.id = a.interface_id
+            WHERE a.source = 'detector' AND d.name = $1 AND i.name = $2
+              AND a.started_at >= to_timestamp($3)
+            ORDER BY a.started_at LIMIT 1
+            """,
+            device["name"],
+            interface,
+            fault["start"],
+        )
+        return row
+
+    try:
+        row, _ = await eventually(opened, timeout_s=90)
+    finally:
+        await simulator.delete(f"/faults/{fault['id']}")
+    delay = row["started_at"].timestamp() - fault["start"]
+    print(f"\ndetector opened {row['kind']} ({row['severity']}) {delay:.1f}s after the fault")
+    print(f"summary: {row['summary']}")
+    # Two of three 15 s polls must be flagged: about 30 s plus the pipeline.
+    assert delay < 60
+    assert row["summary"]

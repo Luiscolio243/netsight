@@ -55,9 +55,10 @@ class RedisStreamsBus:
             raise BusError(str(exc)) from exc
         return [_text(message_id) for message_id in results]
 
-    async def ensure_group(self, topic: str, group: str) -> None:
+    async def ensure_group(self, topic: str, group: str, *, from_latest: bool = False) -> None:
         try:
-            await self._redis.xgroup_create(topic, group, id="0", mkstream=True)
+            start = "$" if from_latest else "0"
+            await self._redis.xgroup_create(topic, group, id=start, mkstream=True)
         except ResponseError as exc:
             if "BUSYGROUP" not in str(exc):
                 raise BusError(str(exc)) from exc

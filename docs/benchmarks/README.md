@@ -32,7 +32,7 @@ TimescaleDB) sustains on the local compose stack, and the ingest latency at each
   Docker Desktop (WSL 2). Results are hardware-dependent; each run writes its environment
   (CPU, Docker resources, commit) into the JSON report.
 
-### Results — 2026-12-20 (commit `e594813`)
+### Results — 2026-12-20 (commit `7e52d14`)
 
 Host: Intel i5-1240P laptop (16 logical CPUs), Windows 11, Docker Desktop on WSL 2 with
 16 CPUs and 8 GB RAM for containers. Load generator on the same host.
@@ -89,7 +89,7 @@ on the local compose stack with the simulated fleet running.
 - **Not measured here:** concurrent users (the Phase 5 load test covers that), a cold
   database cache, or the browser's rendering time.
 
-### Results — 2026-12-20 (commit `c44e95c`)
+### Results — 2026-12-20 (commit `aeedc19`)
 
 Same host as the ingestion benchmark (i5-1240P, Docker Desktop on WSL 2).
 

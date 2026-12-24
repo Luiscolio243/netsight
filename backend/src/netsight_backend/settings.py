@@ -2,7 +2,8 @@
 
 from __future__ import annotations
 
-from typing import Annotated
+from pathlib import Path
+from typing import Annotated, Literal
 
 from pydantic import BeforeValidator, Field, SecretStr
 from pydantic_settings import BaseSettings, SettingsConfigDict
@@ -43,6 +44,23 @@ class WriterSettings(DatabaseSettings):
     batch_size: int = Field(default=500, ge=1, le=10_000)
     """Messages read from the bus per round (each message is one device batch)."""
     metrics_port: int = 9103
+    log_level: str = "INFO"
+    log_json: bool = True
+
+
+class DetectorSettings(DatabaseSettings):
+    bus_url: str = "redis://localhost:6379/0"
+    consumer_name: str = Field(default="detector-1", min_length=1)
+    batch_size: int = Field(default=200, ge=1, le=10_000)
+    db_pool_size: int = Field(default=4, ge=1, le=100)
+    metrics_port: int = 9104
+    model_path: Path = Path("/opt/netsight/model/bundle.joblib")
+    """Model bundle built into the image by ``netsight-ml train`` (only load your own)."""
+    model: Literal["iforest", "stl", "zscore"] = "iforest"
+    rewarm_interval_s: float = Field(default=600.0, ge=10)
+    """How often series without a baseline (new or with missing history) are retried."""
+    refit_delay_s: float = Field(default=120.0, ge=0)
+    """Wait after midnight UTC before refitting, so the day's last samples are stored."""
     log_level: str = "INFO"
     log_json: bool = True
 

@@ -29,6 +29,9 @@ const KIND_LABEL: Record<string, string> = {
   saturation: "Saturación",
   packet_loss: "Pérdida de paquetes",
   degradation: "Degradación",
+  above_normal: "Por encima de lo normal",
+  below_normal: "Por debajo de lo normal",
+  link_state: "Cambio de estado anómalo",
 };
 
 const METRIC_LABEL: Record<string, string> = {

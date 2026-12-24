@@ -7,6 +7,7 @@ dependencies = [
     "netsight-common",
     "netsight-collectors[sim]",
     "netsight-backend",
+    "netsight-ml[eval]",
 ]
 
 [dependency-groups]
@@ -28,18 +29,19 @@ dev = [
 package = false
 
 [tool.uv.workspace]
-members = ["libs/common", "collectors", "backend"]
+members = ["libs/common", "collectors", "backend", "ml"]
 
 [tool.uv.sources]
 netsight-common = { workspace = true }
 netsight-collectors = { workspace = true }
 netsight-backend = { workspace = true }
+netsight-ml = { workspace = true }
 
 # --------------------------------------------------------------------------- ruff
 [tool.ruff]
 line-length = 100
 target-version = "py312"
-src = ["libs/common/src", "collectors/src", "backend/src"]
+src = ["libs/common/src", "collectors/src", "backend/src", "ml/src"]
 
 [tool.ruff.lint]
 select = [
@@ -59,7 +61,7 @@ ignore = [
 "backend/src/netsight_backend/db/migrations/**" = ["E501"]
 
 [tool.ruff.lint.isort]
-known-first-party = ["netsight_common", "netsight_collectors", "netsight_backend"]
+known-first-party = ["netsight_common", "netsight_collectors", "netsight_backend", "netsight_ml"]
 
 # --------------------------------------------------------------------------- mypy
 [tool.mypy]
@@ -67,11 +69,14 @@ python_version = "3.12"
 strict = true
 warn_unreachable = true
 plugins = ["pydantic.mypy"]
-mypy_path = ["libs/common/src", "collectors/src", "backend/src"]
-files = ["libs/common/src", "collectors/src", "backend/src", "scripts"]
+mypy_path = ["libs/common/src", "collectors/src", "backend/src", "ml/src"]
+files = ["libs/common/src", "collectors/src", "backend/src", "ml/src", "scripts"]
 
 [[tool.mypy.overrides]]
-module = ["pysnmp.*", "pyasn1.*", "icmplib.*", "fakeredis.*"]
+module = [
+  "pysnmp.*", "pyasn1.*", "icmplib.*", "fakeredis.*",
+  "sklearn.*", "statsmodels.*", "joblib.*", "matplotlib.*",
+]
 ignore_missing_imports = true
 
 [tool.pydantic-mypy]
@@ -90,7 +95,7 @@ filterwarnings = [
 ]
 asyncio_default_fixture_loop_scope = "function"
 timeout = 120  # a hung socket or broker must fail the test, not stall CI
-testpaths = ["libs/common/tests", "collectors/tests", "backend/tests"]
+testpaths = ["libs/common/tests", "collectors/tests", "backend/tests", "ml/tests"]
 markers = [
     "db: needs TimescaleDB (set NETSIGHT_TEST_DATABASE_URL)",
     "redis: needs a real Redis server (set NETSIGHT_TEST_REDIS_URL)",
@@ -101,7 +106,7 @@ markers = [
 [tool.coverage.run]
 branch = true
 concurrency = ["greenlet", "thread"]  # SQLAlchemy's asyncio layer runs code in greenlets
-source = ["netsight_common", "netsight_collectors", "netsight_backend"]
+source = ["netsight_common", "netsight_collectors", "netsight_backend", "netsight_ml"]
 
 [tool.coverage.report]
 show_missing = true

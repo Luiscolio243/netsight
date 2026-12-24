@@ -17,3 +17,4 @@ decision and its consequences. A superseded ADR is kept and marked as such.
 | [0010](0010-echarts-for-time-series.md) | ECharts for time-series charts | Accepted |
 | [0011](0011-defer-parquet-archival.md) | S3/Parquet archival deferred to Phase 5 | Accepted |
 | [0012](0012-jwt-access-and-refresh-tokens.md) | JWT access token in memory, refresh token in an HttpOnly cookie | Accepted |
+| [0013](0013-online-detector.md) | Online detector: bundle trained at image build, per-series state, daily baselines | Accepted |

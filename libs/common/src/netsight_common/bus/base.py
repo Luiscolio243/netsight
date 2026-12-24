@@ -38,10 +38,12 @@ class MessageBus(Protocol):
         """Append several messages in one round trip, preserving order."""
         ...
 
-    async def ensure_group(self, topic: str, group: str) -> None:
+    async def ensure_group(self, topic: str, group: str, *, from_latest: bool = False) -> None:
         """Create the consumer group (and the topic) if missing.
 
-        A new group starts at the beginning of the retained messages.
+        A new group starts at the beginning of the retained messages, or with
+        ``from_latest`` after the last one (it then sees only messages published later).
+        An existing group keeps its position either way.
         """
         ...
 

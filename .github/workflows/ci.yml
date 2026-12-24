@@ -69,6 +69,8 @@ jobs:
         run: uv run pytest --cov --cov-report=term --cov-report=xml
       - name: Coverage gate (backend >= 70%)
         run: uv run coverage report --include="*/netsight_backend/*" --fail-under=70
+      - name: Coverage gate (ml >= 70%)
+        run: uv run coverage report --include="*/netsight_ml/*" --fail-under=70
       - uses: actions/upload-artifact@v7
         if: always()
         with:

@@ -1,6 +1,7 @@
 # ADR-0008: The detection path does not depend on the storage path
 
-- **Status:** Accepted
+- **Status:** Accepted; refined by [ADR-0013](0013-online-detector.md) (daily baseline
+  refit reads the database off the scoring path)
 - **Date:** 2026-12-18
 
 ## Context

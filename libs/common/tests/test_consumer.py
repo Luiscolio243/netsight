@@ -124,11 +124,11 @@ class StartingBus(InMemoryBus):
         super().__init__()
         self.failures = failures
 
-    async def ensure_group(self, topic: str, group: str) -> None:
+    async def ensure_group(self, topic: str, group: str, *, from_latest: bool = False) -> None:
         if self.failures > 0:
             self.failures -= 1
             raise BusError("connection refused")
-        await super().ensure_group(topic, group)
+        await super().ensure_group(topic, group, from_latest=from_latest)
 
 
 async def test_run_waits_for_the_broker() -> None:

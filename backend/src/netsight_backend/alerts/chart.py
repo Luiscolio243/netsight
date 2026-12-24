@@ -41,6 +41,12 @@ def _days(t: np.ndarray) -> np.ndarray:
     return np.asarray(t, dtype=np.float64) / DAY_S
 
 
+MIN_BAND = 0.015
+"""Narrowest anomaly band, as a share of the window."""
+RIGHT_PAD = 0.03
+"""Space after the anomaly, as a share of the window."""
+
+
 def half_hours(start: float, end: float, tz: tzinfo) -> list[float]:
     """Epoch seconds of every local :00 and :30 in ``[start, end]``."""
     local = datetime.fromtimestamp(start, tz=tz)
@@ -105,12 +111,22 @@ def render_chart(ctx: NoticeContext, tz: tzinfo) -> bytes | None:
             linestyle="--",
             label="Mismo horario ayer",
         )
-    draw(today, 0.0, color=MEASURED, linewidth=1.8, label="Hoy")
-
     start = anomaly.started_at.timestamp()
     end = (anomaly.ended_at or ctx.window[1]).timestamp()
-    ax.axvspan(_day(start), _day(end), color=ANOMALY, alpha=0.14, linewidth=0, label="Anomalía")
-    ax.set_xlim(_day(origin), _day(end + 60.0))
+    if link and today.t[-1] < end:
+        # A state holds until the next poll: carry the last one to the edge, or a link
+        # that just went down is a single point at the border.
+        today = Series(np.append(today.t, end), np.append(today.x, today.x[-1]))
+    draw(today, 0.0, color=MEASURED, linewidth=1.8, label="Hoy")
+
+    # A fresh anomaly lasts seconds of a three-hour window: keep its band visible, and
+    # leave room after it so the change does not sit on the frame.
+    span = ctx.window[1].timestamp() - origin
+    band_end = max(end, start + MIN_BAND * span)
+    ax.axvspan(
+        _day(start), _day(band_end), color=ANOMALY, alpha=0.14, linewidth=0, label="Anomalía"
+    )
+    ax.set_xlim(_day(origin), _day(band_end + RIGHT_PAD * span))
     ax.xaxis.set_major_locator(FixedLocator([_day(s) for s in half_hours(origin, end, tz)]))
     ax.xaxis.set_major_formatter(
         FuncFormatter(lambda v, _: f"{datetime.fromtimestamp(v * DAY_S, tz=tz):%H:%M}")

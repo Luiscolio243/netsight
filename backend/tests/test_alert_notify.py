@@ -155,6 +155,7 @@ def test_email_is_text_plus_html_with_the_chart_inline() -> None:
     ]
     image = next(p for p in email.walk() if p.get_content_type() == "image/png")
     assert image["Content-ID"] == "<chart>"
+    assert image.get_content_disposition() == "inline"
     assert image.get_payload(decode=True) == PNG
 
 

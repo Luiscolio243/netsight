@@ -175,7 +175,12 @@ class EmailNotifier:
                 msg = "email has no HTML part"
                 raise TypeError(msg)
             html_part.add_related(
-                chart, maintype="image", subtype="png", cid="<chart>", filename="alerta.png"
+                chart,
+                maintype="image",
+                subtype="png",
+                cid="<chart>",
+                filename="alerta.png",
+                disposition="inline",  # a filename alone makes it an attachment
             )
         return email
 

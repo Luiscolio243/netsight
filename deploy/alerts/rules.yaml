@@ -1,0 +1,46 @@
+# NetSight alert rules (ADR-0014), read by netsight-alerter at start-up.
+#
+# Every anomaly the detector opens is checked against the rules in order; the first rule
+# whose `match` fits decides. `channels: []` drops the anomaly (no alert). An anomaly no
+# rule matches raises no alert either.
+#
+# match (every field optional; an empty or missing field matches anything):
+#   severities: [warning, critical]
+#   kinds:      [link_state, above_normal, below_normal]
+#   metrics:    [if_oper_up, if_in_bps, ...]
+#   devices:    ["core-*", "edge-rtr-02"]   (shell-style patterns)
+# channels: [telegram, email]
+# cooldown_s: after an alert resolves, a new anomaly on the same series within this many
+#   seconds reopens the same alert instead of raising a new one (defaults.cooldown_s if
+#   missing). The reopening is silent unless the operator was already told it resolved.
+#
+# defaults.resolve_hold_s: the "resolved" notice waits this long and is dropped if the
+#   alert reopens meanwhile, so a flapping link gives one notice, not one per flap.
+
+defaults:
+  cooldown_s: 900
+  resolve_hold_s: 300
+
+rules:
+  # Latency, jitter, loss and error rates that drop below their usual level are good
+  # news, not incidents (the one live false alarm of Phase 3 was of this kind).
+  - name: sin-avisos-por-mejoras
+    match:
+      kinds: [below_normal]
+      metrics:
+        - probe_rtt_ms
+        - probe_jitter_ms
+        - probe_loss_pct
+        - if_in_errors_ps
+        - if_out_discards_ps
+    channels: []
+
+  - name: criticas
+    match:
+      severities: [critical]
+    channels: [telegram, email]
+
+  - name: advertencias
+    match:
+      severities: [warning]
+    channels: [email]

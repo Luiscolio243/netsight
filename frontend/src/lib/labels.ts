@@ -31,7 +31,7 @@ const KIND_LABEL: Record<string, string> = {
   degradation: "Degradación",
   above_normal: "Por encima de lo normal",
   below_normal: "Por debajo de lo normal",
-  link_state: "Estado del enlace anómalo",
+  link_state: "Cambio de estado anómalo",
 };
 
 const METRIC_LABEL: Record<string, string> = {

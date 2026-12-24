@@ -272,6 +272,32 @@ not stored in this repository. No NAB label is used to fit or tune anything.
 * This is not the official NAB score (which weights early detections and uses
   application profiles); only event F1 and delay with NAB's windows.
 
+## Live check (compose stack)
+
+One hour of the running stack (10 simulated devices, `NETSIGHT_MODEL=iforest`, the
+bundle trained in the Linux image), scored against the simulator's fault log with the
+same definition (`make live-detection`, `docs/benchmarks/live-detection.json`). The
+period includes 4 short link failures injected by the integration tests.
+
+| Faults finished in the hour | Detected | False-alarm events | Per device-hour | Delay median / max |
+|---:|---:|---:|---:|---:|
+| 5 (4 injected link downs, 1 flapping) | 5 | 1 | 0.10 | 25 s / 147 s |
+
+* The false alarm was "jitter below normal" on a router whose daily baseline had
+  learnt a saturation from the day before at the same minute (05:20 UTC), the
+  weakness described above, seen live. Jitter, RTT, loss and error rates alarm in both
+  directions today; Phase 4 alert rules should not notify "below normal" on them.
+* The 147 s maximum is a 12-second injected outage that was itself missed. A second
+  outage on the same link two minutes later was detected inside its tolerance window,
+  and the metric credits that detection to both faults.
+* A slow degradation that began just before the hour (magnitude 0.6, 109 minutes) was
+  not flagged during it, in line with the offline results for degradations.
+* Per poll, the live detector takes 7.6 ms at p50 and 9.9 ms at p95 for features and
+  scores. All 12 anomalies opened in the hour were stored and published at most
+  50 ms after their opening sample entered Redis.
+* One hour is a small sample. Repeat `make live-detection HOURS=24` on a stack that
+  has run for a day.
+
 ## Online inference
 
 The online detector (`netsight-detector`, ADR-0013) runs the same features, model,

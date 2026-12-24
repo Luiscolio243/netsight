@@ -6,8 +6,10 @@ Runs against the compose stack after it has been up for a while (``make up``, wa
 same period, and scores them with the offline definition (``netsight_ml.evaluation``,
 ADR-0003): tolerance 300 s, false alarms grouped per device 300 s apart.
 
-Faults that ended less than the tolerance before now are left out (they could still be
-detected). The result is written to ``docs/benchmarks/live-detection.json``.
+Every fault is used to decide whether an anomaly is a false alarm. Faults that are still
+in progress (or ended less than the tolerance before now) are not scored as found or
+missed; they are listed apart. False alarms are counted per device-hour of the whole
+simulated fleet. The result is written to ``docs/benchmarks/live-detection.json``.
 """
 
 from __future__ import annotations
@@ -64,17 +66,23 @@ async def fetch_detections(url: str, since: float, until: float) -> list[Detecti
     ]
 
 
-async def fetch_faults(url: str, since: float) -> list[Fault]:
+async def fetch_faults(url: str, since: float) -> tuple[list[Fault], int]:
+    """Faults touching ``[since, now]`` (a day earlier too, to match long faults) and the
+    fleet size."""
     async with httpx.AsyncClient(base_url=url, timeout=10) as client:
-        response = await client.get("/faults", params={"since": since})
+        response = await client.get("/faults", params={"since": since - 86_400.0})
         response.raise_for_status()
         devices = {d["name"] for d in (await client.get("/devices")).json()}
-    return [f for f in (Fault.model_validate(x) for x in response.json()) if f.device in devices]
+    faults = [f for f in (Fault.model_validate(x) for x in response.json()) if f.device in devices]
+    return faults, len(devices)
 
 
 async def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--hours", type=float, default=1.0, help="Period to score, back from now")
+    parser.add_argument(
+        "--since", type=float, default=None, help="Start (epoch s); overrides --hours"
+    )
     parser.add_argument(
         "--database-url",
         default=os.environ.get(
@@ -89,9 +97,9 @@ async def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
 
     now = time.time()
-    since = now - args.hours * 3600.0
+    since = args.since if args.since is not None else now - args.hours * 3600.0
     scored_end = now - TOLERANCE_S
-    faults = [f for f in await fetch_faults(args.simulator_url, since) if f.end <= scored_end]
+    faults, fleet = await fetch_faults(args.simulator_url, since)
     detections = await fetch_detections(args.database_url, since, now)
     events = [
         Event(id=f.id, device=f.device, kind=f.kind.value, start=f.start, end=f.end,
@@ -102,31 +110,66 @@ async def main(argv: list[str] | None = None) -> int:
         detections,
         events,
         scored_start=since,
-        scored_end=scored_end,
+        scored_end=now,
         tolerance_s=TOLERANCE_S,
         gap_s=GAP_S,
     )
-    devices = len({f.device for f in faults} | {d.device for d in detections})
-    device_hours = max(devices, 1) * (scored_end - since) / 3600.0
-    delays = sorted(score.delays_s)
+    in_window = [f for f in faults if since <= f.start < now]
+    finished = [f for f in in_window if f.end <= scored_end]
+    ongoing = [f for f in in_window if f.end > scored_end]
+
+    def first_opening(fault: Fault) -> float | None:
+        times = [
+            d.opened_at
+            for d in detections
+            if d.device == fault.device
+            and fault.start <= d.opened_at <= fault.end + TOLERANCE_S
+            and fault.affects(d.metric, d.interface)
+        ]
+        return min(times) if times else None
+
+    found = {f.id: at for f in finished if (at := first_opening(f)) is not None}
+    detected = len(found)
+    fp = score.false_positive_events
+    precision = detected / (detected + fp) if detected + fp else 0.0
+    recall = detected / len(finished) if finished else 0.0
+    f1 = 2 * precision * recall / (precision + recall) if precision + recall else 0.0
+    delays = sorted(found[f.id] - f.start for f in finished if f.id in found)
+    by_kind: dict[str, list[int]] = {}
+    for f in finished:
+        cell = by_kind.setdefault(f.kind.value, [0, 0])
+        cell[0] += f.id in found
+        cell[1] += 1
+    device_hours = fleet * (now - since) / 3600.0
     result = {
         "measured_at": datetime.now(UTC).isoformat(timespec="seconds"),
-        "hours": round((scored_end - since) / 3600.0, 2),
-        "devices": devices,
-        "faults": score.events,
-        "injected": sum(f.source == "manual" for f in faults),
-        "detected": score.detected,
+        "since": datetime.fromtimestamp(since, UTC).isoformat(timespec="seconds"),
+        "hours": round((now - since) / 3600.0, 2),
+        "devices": fleet,
+        "faults": len(finished),
+        "injected": sum(f.source == "manual" for f in finished),
+        "detected": detected,
         "anomalies_opened": len(detections),
-        "false_positive_events": score.false_positive_events,
-        "false_positive_events_per_device_hour": round(
-            score.false_positive_events / device_hours, 3
-        ),
-        "precision": round(score.precision, 3),
-        "recall": round(score.recall, 3),
-        "f1": round(score.f1, 3),
+        "false_positive_events": fp,
+        "false_positive_events_per_device_hour": round(fp / device_hours, 3),
+        "precision": round(precision, 3),
+        "recall": round(recall, 3),
+        "f1": round(f1, 3),
         "delay_median_s": round(statistics.median(delays), 1) if delays else None,
         "delay_max_s": round(delays[-1], 1) if delays else None,
-        "recall_by_kind": {k: list(v) for k, v in sorted(score.recall_by_kind.items())},
+        "recall_by_kind": dict(sorted(by_kind.items())),
+        "in_progress": [
+            {
+                "kind": f.kind.value,
+                "device": f.device,
+                "interface": f.interface,
+                "started": datetime.fromtimestamp(f.start, UTC).isoformat(timespec="seconds"),
+                "detected_after_s": None
+                if (at := first_opening(f)) is None
+                else round(at - f.start, 1),
+            }
+            for f in ongoing
+        ],
         "tolerance_s": TOLERANCE_S,
         "gap_s": GAP_S,
     }

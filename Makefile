@@ -78,8 +78,9 @@ bench-ingest: ## Measure the maximum sustained ingestion rate (stack must be up)
 bench-api: ## Measure API latency and live push lag (stack must be up)
 	$(UV) run python scripts/bench_api.py
 
-live-detection: ## Score the running detector against the simulator's fault log (last hour)
-	$(UV) run python scripts/live_detection.py
+HOURS ?= 1
+live-detection: ## Score the running detector against the simulator's fault log (HOURS=1)
+	$(UV) run python scripts/live_detection.py --hours $(HOURS)
 
 seed-demo-anomalies: ## Load the simulator's faults as ground-truth anomalies (demo only)
 	$(COMPOSE) run --rm --no-deps api netsight-seed-demo

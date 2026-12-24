@@ -5,9 +5,11 @@
 
 ## Current status
 
-- **Phase:** 2 — API & dashboard — **closed** (2026-12-20), merged into `main`.
-- **Next:** Phase 3 — Anomaly detection. Present a short plan and wait for the owner's
-  go-ahead before writing code.
+- **Phase:** 3 — Anomaly detection — **closed** (2026-12-23), branch
+  `feat/phase-3-detection`, merged into `main`.
+- **Next:** Phase 4 — Alerts. Present a short plan and wait for the owner's go-ahead
+  before writing code. Open question for the owner: which model the online detector
+  runs by default (see Phase 3 log).
 
 ## Phase checklist
 
@@ -16,7 +18,7 @@ MVP
 - [x] Phase 0 — Environment & plan
 - [x] Phase 1 — Ingestion (collectors, simulator, bus, writer, syslog)
 - [x] Phase 2 — API & dashboard (REST + WebSocket API, JWT auth, React dashboard)
-- [ ] Phase 3 — Anomaly detection (baselines, Isolation Forest, event-level eval, NAB)
+- [x] Phase 3 — Anomaly detection (baselines, Isolation Forest, event-level eval, NAB)
 - [ ] Phase 4 — Alerts (rules, dedup, cooldown, Telegram, email)
 - [ ] Phase 6 — Documentation (README, ADRs, demo script)
 
@@ -51,8 +53,13 @@ All accepted on 2026-12-18 and recorded in [`docs/adr/`](adr/README.md):
   direct mode · ADR-0007 uv workspace + `libs/common` · ADR-0008 detection independent
   from storage · ADR-0009 SMTP everywhere (Mailpit / SES) · ADR-0010 ECharts ·
   ADR-0011 Parquet archival deferred to Phase 5 · ADR-0012 JWT access token in memory,
-  refresh token in an HttpOnly cookie (2026-12-20).
-- Repo root is this folder (`Monitoreo/`); the GitHub repository will be named `netsight`.
+  refresh token in an HttpOnly cookie (2026-12-20) · ADR-0013 online detector: bundle
+  trained at image build, per-series state, daily baselines (2026-12-23; refines
+  ADR-0008; ADR-0003 got its exact parameters).
+- Repo root is this folder (`Monitoreo/`). GitHub repository (owner, 2026-12-23):
+  <https://github.com/Luiscolio243/netsight>, **public**, MIT licence. Commits use the
+  GitHub noreply address (local `git config user.email`); the history was rewritten to
+  it before the first push, so commit hashes from before 2026-12-23 changed.
 - **Language (owner, 2026-12-20):** everything an operator reads is in Spanish (`es-MX`):
   the dashboard, the summaries the system writes for anomalies and, in Phase 4, alert
   messages. Code, identifiers, logs, commits, README and ADRs stay in English
@@ -61,17 +68,18 @@ All accepted on 2026-12-18 and recorded in [`docs/adr/`](adr/README.md):
 
 Still open (owner):
 
-- GitHub repository visibility and license (MIT proposed) — needed before CI runs.
 - Telegram bot token and alert recipients — needed in Phase 4.
 
 ## Measured numbers
 
 | Metric | Target | Value | Where measured |
 |---|---|---|---|
-| Event-level F1, synthetic test set (Isolation Forest) | ≥ 0.85 | — | Phase 3 |
-| Event-level F1, NAB | report honestly | — | Phase 3 |
-| Detection delay (median / p95) | report | — | Phase 3 |
-| Inference latency p95 | report | — | Phase 3 |
+| Event-level F1, synthetic test set (Isolation Forest) | ≥ 0.85 | **0.870** (P 0.770, R 1.000) on Windows; 0.898 on Linux, the deployed bundle. Rolling z-score 0.955, STL 0.833 on both ([details](evaluation.md)) | Phase 3 `make evaluate`, test scored once |
+| Event-level F1, NAB | report honestly | z-score 0.333 · Isolation Forest 0.232 (Linux 0.255) · STL 0.038 · per-series forest 0.128; 99 of 116 windows scored | Phase 3 |
+| Detection delay, synthetic test (median / p95) | report | Isolation Forest 27 s / 89 min (8 of 22 degradations flagged only after they ended); z-score 26 s / 2.1 min | Phase 3 |
+| Injected link down → anomaly opened (live stack) | report | 16.6–16.8 s | Phase 3 integration test |
+| Inference latency, one device poll (22 series, 1 core) | report | p50 7.5 ms · p95 10.6 ms offline; live p50 7.6 ms · p95 9.9 ms | Phase 3 `make evaluate`, live stack |
+| Live detection, 1 h of the compose stack (Isolation Forest) | report | 5/5 faults, 1 false-alarm event (0.10 per device-hour), delay median 25 s; bus entry → anomaly stored and published ≤ 50 ms | Phase 3 `make live-detection` |
 | Alert latency p95 | < 5 s | — | Phase 4 |
 | Max sustained ingestion (local, 1 writer) | ≥ 50,000 metrics/min | **~1.5 M samples/min**, p95 ingest latency 0.74 s ([details](benchmarks/README.md)) | Phase 1 local benchmark (2026-12-20); Phase 5 repeats on AWS |
 | Ingest latency at the simulated fleet's rate (bus entry → commit) | report | p50 7.6 ms · p95 15 ms · p99 20 ms (10 devices, ~1,780 samples/min) | Phase 1 |
@@ -79,7 +87,8 @@ Still open (owner):
 | API latency, dashboard requests (p95, sequential, local) | report | 15–19 ms for lists and detail; metrics 26–60 ms depending on range (1 h raw 31 ms, 7 d 5-minute 60 ms) ([details](benchmarks/README.md#api-and-live-feed-phase-2-local)) | Phase 2 `make bench-api` |
 | Live push lag, Redis entry → WebSocket client | report | p50 2.1 ms · p95 4.4 ms (10 devices, 60 s); 2–4 ms through nginx | Phase 2 benchmark + integration test |
 | Dashboard bundle (gzip) | report | 99 kB initial (login, overview) + 174 kB device page with ECharts, loaded on demand | Phase 2 build |
-| Test coverage | ≥ 70% `backend/` | Python: backend 97%, overall 93% (214 tests); frontend 97.6% statements, 87.9% branches (80 Vitest tests); 8 compose integration tests | Phase 2 |
+| Test coverage | ≥ 70% `backend/` and `ml/` | Phase 3: backend 96%, ml 97%, overall 94% (279 Python tests); frontend unchanged from Phase 2 (97.6% statements); 10 compose integration tests. Phase 2: backend 97%, 214 tests | Phase 2–3 |
+| Backend image size | report | 675 MB (286 MB before the ML stack) | Phase 3 build |
 
 ## Session log
 
@@ -204,3 +213,63 @@ Pending / known limitations:
 - The 7 d / 30 d views show ~2 days of data on a fresh stack (backfill length).
 - `alerts` is empty until Phase 4; the dashboard does not show alerts yet.
 - Admin user management exists in the API only (no UI page); the dashboard is read-only.
+
+### 2026-12-21 / 23 — Phase 3 (anomaly detection)
+
+Done (branch `feat/phase-3-detection`):
+
+- `ml/` (`netsight-ml` package): vectorised device model (parity-tested against the
+  simulator), measured the way the agent measures (whole-number counters, integer CPU
+  loads, five-echo probes); three labelled splits (train / validation / test) with
+  different seeds, fleets and fault parameters; rolling z-score, STL residual and an
+  Isolation Forest over nine window features; rarity calibration per metric on normal
+  training data; two-of-three hysteresis; event-level metric (ADR-0003) with a
+  300 s tolerance and non-chaining false-alarm groups; threshold tuning on validation;
+  NAB at a pinned commit with a SHA-256 manifest (MIT licence, not vendored); report
+  generator and figures. `make train`, `make evaluate`, `make nab-download`.
+- Protocol and frozen configuration committed **before** the test set was scored
+  (`99c3ea9`); the test set was scored once (`a18c735`), and a second run on the same
+  machine reproduced every number.
+- `netsight-detector` worker: own consumer group created at the stream tail, baselines
+  fitted from three days of database history at start-up and refitted after each UTC
+  midnight, cold series retried every 10 minutes, idempotent anomaly writes with
+  Spanish summaries, `anomalies.v1` events carrying the Redis entry time of the opening
+  sample (Phase 4 alert latency), Prometheus metrics on port 9104. ADR-0013.
+- The simulator backfill now carries the agent's measurement noise, so baselines fitted
+  on backfilled history have the live scale.
+- Backend image: a `model` stage trains the bundle at build time on the build machine's
+  architecture (73 s on 16 cores); compose `detector` service; Prometheus job; CI gate
+  for `ml/` coverage; detector and live-detection integration checks.
+- Dashboard: Spanish labels for the detector's anomaly kinds.
+
+Decisions taken during the phase:
+
+- Thresholds are rarities (−log10 exceedance on normal training data), one per
+  detector, chosen on validation; ties go to the higher threshold.
+- One Isolation Forest shared by every metric family, trained on unlabelled rows and
+  calibrated on clean ones; five design iterations, all on validation, are listed in
+  `docs/evaluation.md`.
+- The online detector runs `iforest` by default as planned; `NETSIGHT_MODEL=zscore`
+  switches it (see the results below).
+- NAB rows use the synthetic calibration and thresholds unchanged, plus a per-series
+  forest; NAB's official score is not computed.
+
+Pending / known limitations:
+
+- **Owner decision:** default online model. On the test set the rolling z-score beats
+  the Isolation Forest (F1 0.955 vs 0.870, 12 vs 38 false-alarm events, every
+  degradation flagged during the fault vs 8 of 22 only after it ended).
+- The daily STL baseline absorbs a previous day's fault at the same hour (documented in
+  `docs/evaluation.md`); fixes need a new test split to be measured honestly.
+- Training is not bit-identical across operating systems (libm differences change the
+  synthetic data at the last digit): see `docs/evaluation.md` for the Linux numbers.
+- After an anomaly ends, window features can reopen a short follow-up anomaly online;
+  Phase 4 deduplication must absorb it.
+- Every metric alarms in both directions. Phase 4 rules should not notify "below normal"
+  on jitter, RTT, loss or error rates (the one live false alarm was of this kind).
+- Local stack note: the stack had a 4-day data gap (host asleep), so every series was
+  cold after the upgrade. The gap was refilled with a one-off simulator backfill
+  (2026-12-21 01:53 → 12-24 02:21, 60 s steps). After a long gap, `make clean && make up`
+  is the documented way to start over (ADR-0013).
+- CI has not run yet: the first push to GitHub (2026-12-23) did not start a workflow
+  run; it runs on the next push to `main` or on a pull request.

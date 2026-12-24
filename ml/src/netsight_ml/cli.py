@@ -23,7 +23,7 @@ import numpy as np
 import structlog
 
 from netsight_ml import nab, report
-from netsight_ml.datasets import SPLITS, SplitSpec, device_dataset
+from netsight_ml.datasets import SPLITS, SplitSpec, device_dataset, fleet_and_faults
 from netsight_ml.families import scale_floor
 from netsight_ml.features import baseline_track
 from netsight_ml.models import MODELS, Bundle
@@ -108,24 +108,31 @@ def _figures(
 
 def _example(out: Path, bundle: Bundle, test: SplitRun) -> None:
     """One detected test degradation, drawn against its baseline."""
-    found = {
-        d.device: d
+    cpu_openings = sorted(
+        (d.device, d.opened_at)
         for d in detections(test.scored, "iforest", bundle.thresholds["iforest"])
         if d.metric == "cpu_pct"
-    }
-    for fault in sorted(test.faults, key=lambda f: f.start):
+    )
+    fleet, _ = fleet_and_faults(test.spec)
+    for fault in sorted(test.faults, key=lambda f: f.start):  # the first scored degradation
         if fault.kind.value != "degradation" or fault.start < test.spec.scored_start_s:
             continue
-        index = int(fault.device.rsplit("-", 1)[1]) - 1
-        _, series, _ = device_dataset(test.spec, _device_index(test.spec, fault.device, index))
+        index = next(i for i, d in enumerate(fleet) if d.name == fault.device)
+        _, series, _ = device_dataset(test.spec, index)
         cpu = next(s for s in series if s.key.metric == "cpu_pct")
         refits = split_refits(test.spec)
         track = baseline_track(cpu.t, cpu.x, refits, floor=scale_floor("cpu_pct"), interval_s=15)
         lo = fault.start - 1800
         hi = fault.end + 1800
         keep = (cpu.t >= lo) & (cpu.t <= hi)
-        det = found.get(fault.device)
-        opened = det.opened_at if det and fault.start <= det.opened_at <= fault.end + 300 else None
+        opened = next(
+            (
+                at
+                for device, at in cpu_openings
+                if device == fault.device and fault.start <= at <= fault.end + TOLERANCE_S
+            ),
+            None,
+        )
         report.plot_example(
             cpu.t[keep],
             cpu.x[keep],
@@ -137,13 +144,6 @@ def _example(out: Path, bundle: Bundle, test: SplitRun) -> None:
             path=out / "example-degradation.png",
         )
         return
-
-
-def _device_index(spec: SplitSpec, name: str, guess: int) -> int:
-    from netsight_ml.datasets import fleet_and_faults  # noqa: PLC0415
-
-    fleet, _ = fleet_and_faults(spec)
-    return next((i for i, d in enumerate(fleet) if d.name == name), guess)
 
 
 def _nab(cache: Path, bundle: Bundle) -> dict[str, Any]:

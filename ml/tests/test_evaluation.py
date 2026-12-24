@@ -95,3 +95,10 @@ def test_recall_by_kind_and_f1_without_a_kind() -> None:
 def test_no_events_and_no_detections() -> None:
     result = score([], [])
     assert (result.precision, result.recall, result.f1) == (0.0, 0.0, 0.0)
+
+
+def test_detections_in_the_tolerance_tail_are_counted_as_late() -> None:
+    events = [ev("a", 100, 200, kind="slow"), ev("b", 1000, 1100, kind="slow")]
+    result = score([det(150), det(1120)], events)
+    assert result.detected == 2
+    assert result.late_by_kind == {"slow": 1}  # "b" was caught only after it had ended

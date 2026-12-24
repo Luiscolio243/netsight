@@ -60,6 +60,8 @@ class EventScore:
     recall_by_kind: dict[str, tuple[int, int]]
     """kind -> (detected, events)."""
     detected_ids: frozenset[str]
+    late_by_kind: dict[str, int] = field(default_factory=dict)
+    """kind -> events first detected only after they had ended (in the tolerance tail)."""
 
     @property
     def delay_median_s(self) -> float | None:
@@ -121,12 +123,14 @@ def score_events(
                 group_start = t
 
     by_kind: dict[str, list[int]] = defaultdict(lambda: [0, 0])
+    late: dict[str, int] = defaultdict(int)
     delays: list[float] = []
     for e in counted:
         by_kind[e.kind][1] += 1
         if e.id in first:
             by_kind[e.kind][0] += 1
             delays.append(first[e.id] - e.start)
+            late[e.kind] += first[e.id] >= e.end
     detected = len(first)
     precision = detected / (detected + fp_events) if detected + fp_events else 0.0
     recall = detected / len(counted) if counted else 0.0
@@ -140,4 +144,5 @@ def score_events(
         delays_s=tuple(sorted(delays)),
         recall_by_kind={k: (v[0], v[1]) for k, v in sorted(by_kind.items())},
         detected_ids=frozenset(first),
+        late_by_kind={k: late[k] for k in sorted(by_kind)},
     )

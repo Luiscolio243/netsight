@@ -27,8 +27,11 @@ the model is trained, how per-series state is built, and how baselines stay curr
   idempotent on `source_ref`, Spanish summary) and publishes `anomalies.v1` events with
   the Redis entry time of the triggering sample, for the alert-latency measurement
   (Phase 4).
-- **Model choice by configuration** (`NETSIGHT_MODEL`): `iforest` (default, the main
-  model of the plan), `zscore` or `stl`. All three are in the bundle.
+- **Model choice by configuration** (`NETSIGHT_MODEL`): `zscore`, `iforest` or `stl`;
+  all three are in the bundle. The default is the rolling z-score (owner decision,
+  2026-12-23). It beat the Isolation Forest, the plan's main model, on the frozen test
+  set: F1 0.955 vs 0.870, 12 vs 38 false-alarm events, and every degradation flagged
+  while it was happening. The forest stays available and evaluated.
 - **Baselines.** At start-up the worker reads three days of history per series from the
   database (5-minute rollups, raw samples for the last day), fits the STL baselines as
   of *now* and fills each feature window (241 samples). Series without enough history

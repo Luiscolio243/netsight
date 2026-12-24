@@ -153,8 +153,8 @@ services:
       NETSIGHT_DATABASE_URL: *database-url
       NETSIGHT_BUS_URL: redis://redis:6379/0
       NETSIGHT_LOG_LEVEL: ${LOG_LEVEL:-INFO}
-      # iforest (default), zscore or stl: see docs/evaluation.md.
-      NETSIGHT_MODEL: ${NETSIGHT_MODEL:-iforest}
+      # zscore (default: best on the test set), iforest or stl; see docs/evaluation.md.
+      NETSIGHT_MODEL: ${NETSIGHT_MODEL:-zscore}
     ports:
       - "127.0.0.1:${DETECTOR_METRICS_PORT:-9104}:9104"
     depends_on:

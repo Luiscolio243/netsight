@@ -83,8 +83,8 @@ because of it. Re-running `make evaluate` on the same machine reproduced every n
   Both find all 127 faults, but the forest raises 38 false-alarm events against 12, and
   its p95 delay is far longer. Most of these faults are clear level shifts, and one hour
   of rolling statistics is enough to find them. The forest's nine features did not buy
-  extra recall here; they cost precision, mostly at peak hours. The online detector can
-  run either one (`NETSIGHT_MODEL`).
+  extra recall here; they cost precision, mostly at peak hours. Because of this, the
+  online detector runs the z-score by default; `NETSIGHT_MODEL=iforest` switches it.
 * **Validation → test gap.** F1 drops from 0.974 / 0.880 / 0.936 (z-score / STL /
   forest) on validation to 0.955 / 0.833 / 0.870 on the test set. The test faults are
   weaker, twice as frequent and all at peak hours, so this is the expected direction.
@@ -274,10 +274,11 @@ not stored in this repository. No NAB label is used to fit or tune anything.
 
 ## Live check (compose stack)
 
-One hour of the running stack (10 simulated devices, `NETSIGHT_MODEL=iforest`, the
-bundle trained in the Linux image), scored against the simulator's fault log with the
-same definition (`make live-detection`, `docs/benchmarks/live-detection.json`). The
-period includes 4 short link failures injected by the integration tests.
+One hour of the running stack with the Isolation Forest (10 simulated devices, the
+bundle trained in the Linux image; measured before the default became the z-score),
+scored against the simulator's fault log with the same definition
+(`make live-detection`, `docs/benchmarks/live-detection.json`). The period includes 4
+short link failures injected by the integration tests.
 
 | Faults finished in the hour | Detected | False-alarm events | Per device-hour | Delay median / max |
 |---:|---:|---:|---:|---:|

@@ -1,7 +1,7 @@
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { rangeWindow, refetchInterval, type RangeKey } from "../lib/range";
 import { api, unwrap } from "./client";
-import type { DeviceStatus } from "./types";
+import type { AlertStatus, DeviceStatus, Severity } from "./types";
 
 /** Metrics shown on the device page, fetched in one request. */
 export const DETAIL_METRICS = [
@@ -27,7 +27,15 @@ export const keys = {
   anomalies: (device: string | null, range: RangeKey | null) =>
     ["anomalies", device, range] as const,
   syslog: (device: string, range: RangeKey) => ["syslog", device, range] as const,
+  alerts: (filters: AlertFilters) => ["alerts", filters] as const,
 };
+
+export interface AlertFilters {
+  device?: string;
+  status?: AlertStatus;
+  severity?: Severity;
+  limit?: number;
+}
 
 export function useDevices(q: string, status: DeviceStatus | null) {
   return useQuery({
@@ -127,6 +135,28 @@ export function useSyslog(device: string, range: RangeKey) {
       );
     },
     refetchInterval: refetchInterval(range),
+    placeholderData: keepPreviousData,
+  });
+}
+
+export function useAlerts(filters: AlertFilters) {
+  return useQuery({
+    queryKey: keys.alerts(filters),
+    queryFn: async ({ signal }) =>
+      unwrap(
+        await api.GET("/api/v1/alerts", {
+          params: {
+            query: {
+              limit: filters.limit ?? 100,
+              ...(filters.device ? { device: filters.device } : {}),
+              ...(filters.status ? { status: filters.status } : {}),
+              ...(filters.severity ? { severity: [filters.severity] } : {}),
+            },
+          },
+          signal,
+        }),
+      ),
+    refetchInterval: OVERVIEW_REFRESH_MS,
     placeholderData: keepPreviousData,
   });
 }

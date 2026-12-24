@@ -5,14 +5,12 @@
 
 ## Estado actual
 
-- **Fase:** 3 — Detección de anomalías — **cerrada** (2026-12-23), rama
-  `feat/phase-3-detection`, fusionada a `main`. El CI de `main` pasa completo (9 de 9
-  jobs).
-- **Siguiente:** Fase 4 — Alertas. El plan corto ya se presentó (worker `netsight-alerter`,
-  reglas en YAML, deduplicación y cooldown con estado en la base, Telegram y correo con
-  gráfica, latencia medida de punta a punta); falta la confirmación del dueño antes de
-  escribir código. El detector en línea usa el z-score móvil por defecto (decisión del
-  dueño, 2026-12-23).
+- **Fase:** 4 — Alertas — **terminada** (2026-12-24), rama `feat/phase-4-alerts`,
+  fusionada a `main`.
+  Latencia de alerta p95 0.24 s (meta < 5 s).
+- **Siguiente:** Fase 6 — Documentación (README final, guion del demo de 3 minutos), la
+  última del MVP. Las extensiones (Fases 3b y 5) esperan a que el MVP esté cerrado y a la
+  confirmación del dueño.
 
 ## Lista de fases
 
@@ -22,7 +20,7 @@ MVP
 - [x] Fase 1 — Ingesta (recolectores, simulador, bus, writer, syslog)
 - [x] Fase 2 — API y dashboard (API REST + WebSocket, autenticación JWT, dashboard en React)
 - [x] Fase 3 — Detección de anomalías (líneas base, Isolation Forest, evaluación por evento, NAB)
-- [ ] Fase 4 — Alertas (reglas, deduplicación, cooldown, Telegram, correo)
+- [x] Fase 4 — Alertas (reglas, deduplicación, cooldown, Telegram, correo)
 - [ ] Fase 6 — Documentación (README, ADR, guion del demo)
 
 Extensiones (solo cuando el MVP esté cerrado **y** confirmado)
@@ -60,7 +58,9 @@ Todas aceptadas y registradas en [`docs/adr/`](adr/README.md):
   2026-12-18) · ADR-0012 token de acceso JWT en memoria y token de refresco en una cookie
   HttpOnly (2026-12-20) · ADR-0013 detector en línea: modelo entrenado al construir la
   imagen, estado por serie, líneas base diarias (2026-12-23; precisa el ADR-0008; el
-  ADR-0003 recibió sus parámetros exactos).
+  ADR-0003 recibió sus parámetros exactos) · ADR-0014 alertas: reglas en YAML, una
+  alerta por serie con cooldown y espera antes del "resuelta", avisos en la base
+  (2026-12-24).
 - La raíz del repo es esta carpeta (`Monitoreo/`). Repositorio en GitHub (dueño,
   2026-12-23): <https://github.com/Luiscolio243/netsight>, **público**, licencia MIT. Los
   commits usan la dirección noreply de GitHub (`git config user.email` local); el
@@ -78,9 +78,10 @@ Todas aceptadas y registradas en [`docs/adr/`](adr/README.md):
 
 Pendiente del dueño:
 
-- Token del bot de Telegram y destinatarios de las alertas: hacen falta en la Fase 4
-  (sin token, el canal de Telegram queda desactivado y las pruebas usan un servidor
-  falso).
+- Bot de Telegram real y destinatarios del correo: opcionales. Sin cambios, los avisos
+  van al Telegram simulado del simulador y a Mailpit. Para un bot real, el dueño pone
+  `TELEGRAM_API_BASE`, `TELEGRAM_BOT_TOKEN` y `TELEGRAM_CHAT_ID` en su `.env` (nunca en
+  el repo; pasos en el README) y `ALERT_EMAIL_TO` para el correo.
 
 ## Números medidos
 
@@ -92,14 +93,15 @@ Pendiente del dueño:
 | Caída de enlace inyectada → anomalía abierta (stack en vivo) | reportar | 16.6–17.1 s | Fase 3, prueba de integración (local y CI) |
 | Latencia de inferencia, un sondeo de un dispositivo (22 series, 1 núcleo) | reportar | p50 7.5–8.0 ms · p95 10.4–13.7 ms fuera de línea (varía con la carga del equipo); en vivo p50 7.6 ms · p95 9.9 ms | Fase 3, `make evaluate` y stack en vivo |
 | Detección en vivo, 1 h del stack de compose (Isolation Forest) | reportar | 5/5 fallas, 1 evento de falsa alarma (0.10 por dispositivo-hora), retraso mediano 25 s; entrada al bus → anomalía guardada y publicada ≤ 50 ms | Fase 3, `make live-detection` |
-| Latencia de alerta p95 | < 5 s | — | Fase 4 |
+| Latencia de alerta p95 (entrada de la muestra al bus → el canal acepta el aviso) | < 5 s | **0.24 s** (p50 0.20 s, máximo 0.35 s; Telegram y correo p95 0.24 s; 40 avisos de 20 caídas de enlace, todos al primer intento). Con la suite del frontend corriendo en paralelo en el mismo equipo: p95 2.88 s, máximo 4.51 s ([detalle](benchmarks/README.md#latencia-de-alerta-fase-4-local)) | Fase 4, `make bench-alerts`; también en la prueba de integración |
+| Caída de enlace inyectada → aviso enviado | reportar | p50 23.7 s · p95 28.6 s (incluye el sondeo de 15 s y la confirmación del detector: inicio de la falla → anomalía guardada, p50 23.5 s) | Fase 4, `make bench-alerts` |
 | Ingesta máxima sostenida (local, 1 writer) | ≥ 50,000 métricas/min | **~1.5 M muestras/min**, latencia de ingesta p95 0.74 s ([detalle](benchmarks/README.md)) | Benchmark local de la Fase 1 (2026-12-20); la Fase 5 lo repite en AWS |
 | Latencia de ingesta a la tasa de la flota simulada (entrada al bus → commit) | reportar | p50 7.6 ms · p95 15 ms · p99 20 ms (10 dispositivos, ~1,780 muestras/min) | Fase 1 |
 | Caída de enlace inyectada → visible en TimescaleDB | reportar | 5–14 s (acotado por el intervalo SNMP de 15 s) | Pruebas de integración de las Fases 1–3 |
 | Latencia de la API, peticiones del dashboard (p95, secuencial, local) | reportar | 15–19 ms en listas y detalle; métricas 26–60 ms según el rango (1 h crudo 31 ms, 7 d de 5 minutos 60 ms) ([detalle](benchmarks/README.md#api-y-feed-en-vivo-fase-2-local)) | Fase 2, `make bench-api` |
 | Retraso del envío en vivo, entrada a Redis → cliente WebSocket | reportar | p50 2.1 ms · p95 4.4 ms (10 dispositivos, 60 s); 2–4 ms a través de nginx | Benchmark e integración de la Fase 2 |
 | Bundle del dashboard (gzip) | reportar | 99 kB al inicio (login, vista general) + 174 kB de la página de dispositivo con ECharts, cargada bajo demanda | Build de la Fase 2 |
-| Cobertura de pruebas | ≥ 70 % en `backend/` y `ml/` | Fase 3: backend 96 %, ml 97 %, total 94 % (281 pruebas de Python en CI); frontend igual que en la Fase 2 (97.6 % de sentencias, 80 pruebas); 10 pruebas de integración con compose. Fase 2: backend 97 %, 214 pruebas | Fases 2–3 |
+| Cobertura de pruebas | ≥ 70 % en `backend/` y `ml/` | Fase 4: backend 96 %, ml 97 %, total 94 % (352 pruebas de Python); frontend 97.7 % de sentencias (88 pruebas); 11 pruebas de integración con compose. Fase 3: backend 96 %, ml 97 % (281 pruebas). Fase 2: backend 97 %, 214 pruebas | Fases 2–4 |
 | Tamaño de la imagen del backend | reportar | 675 MB (286 MB antes del stack de ML) | Build de la Fase 3 |
 
 ## Bitácora de sesiones
@@ -335,3 +337,100 @@ Pendiente / limitaciones conocidas:
   también se pasaron a español, y `make evaluate` se volvió a correr para regenerarlos:
   todos los números de calidad salieron idénticos; solo cambiaron los tiempos (la
   latencia de inferencia dio p95 13.7 ms con el equipo cargado, contra 10.4 ms antes).
+
+### 2026-12-24 — Fase 4 (alertas)
+
+Qué se hizo:
+
+- **Worker `netsight-alerter`** (`backend/.../workers/alerter.py`): consume
+  `anomalies.v1` en su propio grupo, aplica las reglas de `deploy/alerts/rules.yaml` y
+  entrega los avisos con varios trabajadores, reintentos con backoff y un barrido de
+  avisos vencidos o huérfanos. Exporta en `:9105` la latencia de alerta por canal, el
+  tiempo de envío, los avisos por resultado, las transiciones y la cola de entrega.
+- **Estado en la base** (migración `0003_alert_state`): `alerts` gana interfaz, métrica,
+  tipo, ocurrencias y canales, con a lo más una alerta activa por llave; tablas nuevas
+  `alert_anomalies` y `notifications` (outbox de avisos).
+- **Reglas, deduplicación y cooldown** (`alerts/rules.py`, `alerts/store.py`): una alerta
+  por `dispositivo|interfaz|métrica`, cooldown de 15 min que reabre la misma alerta, el
+  "resuelta" espera 5 min y se cancela si la alerta vuelve, avisos "Volvió" y "Subió a".
+  Las mejoras de latencia, jitter, pérdida y errores (`below_normal`) no crean alerta
+  (siguen visibles como anomalías). Las anomalías de tráfico de una interfaz cuyo enlace
+  está caído se agrupan en la alerta del enlace sin aviso; los errores y descartes sí
+  avisan (decisiones del dueño, 2026-12-24). Detalle y razones en el ADR-0014.
+- **Mensaje y gráfica** (`alerts/text.py`, `alerts/chart.py`): español, severidad,
+  desde cuándo, valor contra lo normal, rareza, syslog cercano y enlace al panel; PNG de
+  matplotlib con hoy contra ayer y la franja de la anomalía.
+- **Canales** (`alerts/notify.py`): Telegram (`sendPhoto`, espaciado de envíos, 429 con
+  `retry_after`, token fuera de los errores) y SMTP (texto + HTML con la gráfica
+  incrustada). En compose: Mailpit (`:8025`) y un Telegram simulado en el simulador
+  (`:8091/telegram/messages`), así que todo corre sin credenciales.
+- **API y panel:** `GET /alerts` devuelve los avisos de cada alerta con su estado,
+  intentos, error y latencia; sección **Alertas** en el dashboard (filtros por estado y
+  severidad, último aviso por canal, historial) y alertas en el detalle del dispositivo.
+- **Medición:** `make bench-alerts` (20 caídas de enlace) y una prueba de integración con
+  compose que inyecta un `link_down` y comprueba el correo en Mailpit, la foto en el
+  Telegram simulado y la latencia < 5 s.
+
+Decisiones y hallazgos al probar en el stack:
+
+- El primer arranque del alerter leyó `anomalies.v1` desde el principio y mandó avisos de
+  anomalías de horas antes (latencias de 1.6 a 2.3 h). Se corrigió en dos partes: el
+  grupo nuevo empieza al final del stream, y una anomalía que ya terminó cuando llega su
+  evento se registra como alerta resuelta sin avisar. Las 24 alertas de esa corrida se
+  borraron del stack local.
+- httpx registra cada URL a nivel `INFO`, y la URL de Telegram lleva el token: su log
+  quedó en `WARNING`.
+- Algunos clientes de correo mostraban la gráfica como adjunto: ahora va con disposición
+  `inline`.
+- Cada caída de enlace mandaba además una o dos advertencias por correo, porque el
+  tráfico de la interfaz cae a cero en el mismo sondeo o en el siguiente. Por decisión del
+  dueño, esas anomalías se agrupan ahora en la alerta del enlace sin aviso, y el detector
+  publica primero el estado del enlace dentro de cada sondeo (ADR-0014).
+- La primera versión de esa agrupación abarcaba cualquier métrica de la interfaz y dejó
+  sin aviso dos picos de errores de entrada en `core-rtr-05` durante el benchmark. Se
+  limitó al tráfico (decisión del dueño). Comprobado en el stack con el enlace ya en
+  alerta: 4 de 6 picos de errores mandaron su propio correo; los otros 2 los calló la
+  línea base inflada que se describe en los pendientes.
+- Dos pruebas del detector de la Fase 3 fallaban en Windows con el equipo cargado:
+  esperaban tiempos fijos más cortos que un ajuste de línea base (0.18–0.23 s). Ahora
+  esperan la condición y revisan los intervalos pedidos, no el reloj.
+- La gráfica de un enlace recién caído era un punto pegado al borde: el último estado se
+  prolonga hasta el borde, la franja de la anomalía tiene un ancho mínimo y queda un
+  margen a la derecha.
+
+Qué falta o queda fuera:
+
+- Agrupar por causa raíz en general (una caída de equipo completo todavía da varias
+  alertas: SNMP, sondas, interfaces), silencios y ventanas de mantenimiento, y editar
+  reglas desde el panel: fuera del MVP.
+- **Suspender el equipo deja tasas falsas que inflan la línea base y callan fallas
+  reales** (viene de las Fases 1 y 3, sin corregir). El agente divide el aumento de cada
+  contador entre un reloj monotónico que no avanza mientras la máquina está suspendida.
+  Al despertar el 2026-12-24 a las 02:22 UTC, tras 3.7 días, repartió el aumento de 3.7
+  días en unos 14 s: 44 tasas de errores falsas, de hasta 201,465 por segundo. El tráfico
+  también se infla: 110 tasas de más de 100 Gbps entre ese despertar y el del 2026-12-20.
+  La media de cada intervalo de 15 minutos no es robusta: un solo dato así subió lo
+  "esperado" a 102 errores/s, un pico real de 3 quedó como `below_normal` y la regla
+  `sin-avisos-por-mejoras` lo calló. Falta usar el uptime del equipo como intervalo (o
+  descartar la lectura si los relojes no coinciden) y hacer robusta la línea base.
+- Pruebas intermitentes que vienen de fases anteriores: la de migraciones
+  (`test_migration_downgrade_and_upgrade_again`) falló una vez en cuatro corridas con
+  `tuple concurrently deleted` al borrar `samples_5m`, un choque con los jobs en segundo
+  plano de Timescale; y una prueba del frontend falló una vez en cinco corridas con el
+  equipo cargado, sin que alcanzara a capturar cuál. Hay que estabilizarlas.
+- Telegram no tiene llave de idempotencia: si el proceso muere entre que Telegram acepta
+  y se marca el aviso, ese aviso se repite una vez (aceptado en el ADR-0014).
+- SES en AWS se configura en la Fase 5 (mismo notificador SMTP, ADR-0009).
+
+Números:
+
+- Latencia de alerta (entrada de la muestra al bus → el canal acepta el aviso), 20 caídas
+  de enlace con `make bench-alerts` (commit `5dd1ada`): **p50 0.20 s, p95 0.24 s,
+  máximo 0.35 s**, igual en Telegram y en correo; 40 de 40 avisos al primer intento.
+  Una corrida anterior, con la suite del frontend corriendo en el mismo equipo, dio p95
+  2.88 s y máximo 4.51 s: sigue bajo la meta, pero muestra que la cola depende de la carga
+  de la máquina.
+- Inicio de la falla → aviso enviado: p50 23.7 s, p95 28.6 s. Casi todo es detección
+  (sondeo de 15 s y confirmación en dos de tres sondeos: p50 23.5 s).
+- Pruebas: 352 de Python (backend 96 %, ml 97 %, total 94 %), 88 del frontend (97.7 % de
+  sentencias) y 11 de integración con compose.

@@ -22,6 +22,30 @@
   text-decoration: none;
 }
 
+.nav {
+  display: flex;
+  gap: 4px;
+  margin-right: auto;
+  margin-left: 24px;
+}
+
+.nav a {
+  padding: 6px 10px;
+  border-radius: 6px;
+  color: var(--text-secondary);
+  text-decoration: none;
+}
+
+.nav a:hover {
+  background: var(--surface-2);
+}
+
+.nav .active {
+  color: var(--text-primary);
+  font-weight: 600;
+  background: var(--surface-2);
+}
+
 .user {
   display: flex;
   align-items: center;

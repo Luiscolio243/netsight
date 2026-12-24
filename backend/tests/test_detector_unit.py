@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import asyncio
-import itertools
 from datetime import UTC, datetime
 from typing import Any
 
@@ -20,7 +19,8 @@ from netsight_backend.detection.describe import (
     summary,
 )
 from netsight_backend.detection.store import History, NewAnomaly
-from netsight_backend.workers.detector import Detector, _wait, fit_baselines
+from netsight_backend.workers import detector as detector_module
+from netsight_backend.workers.detector import Detector, _link_last, _wait, fit_baselines
 from netsight_common.bus import InMemoryBus
 from netsight_common.bus.base import Delivery
 from netsight_common.schemas import AnomalyEvent, MetricBatch, Sample, Topic, decode, encode
@@ -29,9 +29,20 @@ from netsight_ml.datasets import SeriesKey
 from netsight_ml.families import DEVICE_FAMILIES, Family
 from netsight_ml.features import Z_ROLL, baseline_track, batch_features
 from netsight_ml.models import BUNDLE_FORMAT, Bundle, Calibrator, fit_forest, forest_scores
-from netsight_ml.online import OnlineScorer
+from netsight_ml.online import OnlineScorer, Transition
 
 START = 1_767_225_600.0  # 2026-01-01 00:00 UTC
+
+
+async def until(condition: Any, timeout_s: float = 10.0) -> None:
+    """Yield to the loop until ``condition()`` holds. Fitting a baseline takes a real
+    0.1-0.3 s, so a fixed sleep races it on a busy machine."""
+    deadline = asyncio.get_running_loop().time() + timeout_s
+    while not condition():
+        assert asyncio.get_running_loop().time() < deadline, "condition not met in time"
+        await asyncio.sleep(0.01)
+
+
 CPU = SeriesKey("r1", None, "cpu_pct")
 
 
@@ -171,44 +182,59 @@ async def test_maintain_retries_cold_series_and_refits_after_midnight(bundle: Bu
     detector.scorer.state(CPU)  # known but cold
     stop = asyncio.Event()
     task = asyncio.create_task(detector.maintain(stop, rewarm_s=0.01, refit_delay_s=60))
-    await asyncio.sleep(0.2)
-    assert detector.scorer.series[CPU].baseline is not None
+    await until(lambda: detector.scorer.series[CPU].baseline is not None)
     first = detector.scorer.series[CPU].baseline
+    assert first is not None
     now[0] = START + 3 * DAY_S + 120  # past midnight and the refit delay
-    await asyncio.sleep(0.2)
+
+    def refitted() -> bool:
+        baseline = detector.scorer.series[CPU].baseline
+        return baseline is not None and baseline.fitted_at == START + 3 * DAY_S
+
+    await until(refitted)
     stop.set()
     await task
     baseline = detector.scorer.series[CPU].baseline
     assert baseline is not None
-    assert first is not None
-    assert baseline.fitted_at == START + 3 * DAY_S > first.fitted_at
+    assert baseline.fitted_at > first.fitted_at
 
 
-async def test_cold_start_retries_soon_then_backs_off(bundle: Bundle) -> None:
+async def test_cold_start_retries_soon_then_backs_off(
+    bundle: Bundle, monkeypatch: pytest.MonkeyPatch
+) -> None:
     t, x = cpu_series()
     store = FakeStore()  # the writer has not stored the backfill yet
     now = [START + 2 * DAY_S + 3600]
     detector = Detector(OnlineScorer(bundle), store, InMemoryBus(), clock=lambda: now[0])  # type: ignore[arg-type]
-    calls: list[float] = []
+    calls = 0
     load = detector.load_baselines
 
     async def counting(at: float, *, only_cold: bool) -> int:
-        calls.append(asyncio.get_running_loop().time())
-        if len(calls) == 3:
+        nonlocal calls
+        calls += 1
+        if calls == 3:
             store._history = {CPU: History(t, x)}  # backfill now in the database
         return await load(at, only_cold=only_cold)
 
+    # The delays the worker asks for, not wall-clock gaps (timer resolution, load).
+    waits: list[float] = []
+
+    async def recording(stop: asyncio.Event, seconds: float) -> bool:
+        waits.append(seconds)
+        return await _wait(stop, 0.001)
+
     detector.load_baselines = counting  # type: ignore[method-assign]
+    monkeypatch.setattr(detector_module, "_wait", recording)
     stop = asyncio.Event()
     task = asyncio.create_task(
         detector.maintain(stop, rewarm_s=10.0, refit_delay_s=60, first_retry_s=0.02)
     )
-    await asyncio.sleep(0.5)
+    await until(lambda: len(waits) >= 4)
     stop.set()
     await task
-    assert len(calls) == 3  # 0.02 s, +0.04 s, +0.08 s; then warm, back to rewarm_s
-    gaps = [b - a for a, b in itertools.pairwise(calls)]
-    assert gaps[1] > gaps[0] * 1.5
+    # Cold: 0.02 s, then doubling; warm after the third try: back to rewarm_s.
+    assert waits[:4] == [0.02, 0.04, 0.08, 10.0]
+    assert calls >= 3
     assert detector.scorer.series[CPU].baseline is not None
 
 
@@ -222,6 +248,27 @@ async def test_history_still_being_written_is_not_fitted(bundle: Bundle) -> None
     store._history = {CPU: History(t, x)}  # caught up
     assert await detector.load_baselines(at, only_cold=True) == 1
     assert detector.scorer.cold_series == 0
+
+
+def test_link_transitions_go_first_within_a_poll() -> None:
+    def tr(interface: str | None, metric: str) -> Transition:
+        return Transition(SeriesKey("r1", interface, metric), "open", 0.0, 0.0, 0.0, 1.0, 5.0, 5.0)
+
+    poll = [
+        tr("Gi0/1", "if_in_bps"),
+        tr(None, "cpu_pct"),
+        tr("Gi0/1", "if_oper_up"),
+        tr("Gi0/1", "if_out_bps"),
+        tr("Gi0/2", "if_oper_up"),
+    ]
+    ordered = [(x.key.interface, x.key.metric) for x in sorted(poll, key=_link_last)]
+    assert ordered == [
+        ("Gi0/1", "if_oper_up"),
+        ("Gi0/2", "if_oper_up"),
+        ("Gi0/1", "if_in_bps"),
+        (None, "cpu_pct"),
+        ("Gi0/1", "if_out_bps"),
+    ]
 
 
 async def test_wait_returns_early_on_stop() -> None:

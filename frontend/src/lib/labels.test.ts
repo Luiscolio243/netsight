@@ -14,6 +14,8 @@ describe("labels", () => {
     expect(STATUS_LABEL.down).toBe("Caído");
     expect(SEVERITY_LABEL.critical).toBe("Crítica");
     expect(kindLabel("link_down")).toBe("Caída de enlace");
+    expect(kindLabel("above_normal")).toBe("Por encima de lo normal");
+    expect(kindLabel("link_state")).toBe("Estado del enlace anómalo");
     expect(metricLabel("probe_loss_pct")).toBe("pérdida de paquetes");
     expect(sourceLabel("ground_truth")).toBe("falla simulada");
     expect(resolutionLabel("5m")).toBe("Promedios de 5 min");

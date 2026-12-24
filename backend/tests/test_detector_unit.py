@@ -134,6 +134,21 @@ async def _detector(
     return detector, store, bus, t[t >= at], x[t >= at]
 
 
+def test_a_real_spike_is_still_high_after_an_impossible_sample() -> None:
+    """One false rate used to lift the expected errors to 102/s, so a real spike of 3/s
+    became "below normal" and its alert was silenced (``sin-avisos-por-mejoras``)."""
+    key = SeriesKey("r1", "Gi0/1", "if_in_errors_ps")
+    at = START + 3 * DAY_S
+    t = START + 15.0 * np.arange(int(3 * DAY_S / 15))
+    x = np.random.default_rng(3).poisson(0.75, t.size) / 15.0
+    x[np.searchsorted(t, at - 5 * 3600.0)] = 201_465.0
+    baseline = fit_baselines({key: History(t, x)}, at)[key]
+    for hour in range(24):
+        expected = float(baseline.expected(np.array([at + 3600.0 * hour + 450.0]))[0])
+        assert kind_for(key.metric, 3.0, expected) == KIND_HIGH
+        assert expected == pytest.approx(0.05, abs=0.1)
+
+
 async def test_a_spike_opens_and_closes_one_anomaly(bundle: Bundle) -> None:
     detector, store, bus, times, normal = await _detector(bundle)
     values = normal[:60].copy()

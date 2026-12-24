@@ -218,8 +218,9 @@ la rareza supera un umbral R elegido en el set de validación.
 * **z-score móvil** (línea base): `|x − media| / desviación` sobre las 240 muestras
   anteriores (una hora de SNMP), sin estacionalidad.
 * **Residuo STL** (línea base): una línea base diaria por serie, reajustada en cada
-  medianoche UTC con los tres días anteriores: promedios en bins de 15 minutos, STL
-  robusto con periodo de un día; valor esperado = último nivel de la tendencia + el
+  medianoche UTC con los tres días anteriores: medias recortadas en bins de 15 minutos
+  (sin el 10 % más alto ni el 10 % más bajo de cada bin, y al menos una muestra por lado
+  si hay tres o más; ADR-0015), STL robusto con periodo de un día; valor esperado = último nivel de la tendencia + el
   último día de la componente estacional; escala = MAD de los residuos crudos del último
   día. Puntaje `|x − esperado| / escala`.
 * **Isolation Forest** (modelo principal): un bosque (100 árboles, 256 muestras por

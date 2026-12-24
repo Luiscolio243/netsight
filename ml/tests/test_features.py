@@ -6,7 +6,14 @@ import numpy as np
 import pytest
 
 from netsight_ml.alarms import Hysteresis, episodes
-from netsight_ml.baseline import DAY_S, Baseline, bin_size, fit_baseline, midnights
+from netsight_ml.baseline import (
+    DAY_S,
+    Baseline,
+    bin_size,
+    fit_baseline,
+    midnights,
+    trimmed_bin_means,
+)
 from netsight_ml.features import (
     N_FEATURES,
     ZSCORE_WINDOW,
@@ -55,6 +62,54 @@ def test_flat_series_use_the_scale_floor() -> None:
     assert baseline is not None
     assert baseline.scale == pytest.approx(0.05)
     assert baseline.amplitude == pytest.approx(0.0, abs=1e-9)
+
+
+def error_rate_series(seed: int = 3) -> tuple[np.ndarray, np.ndarray]:
+    """Input errors as the agent reports them: a few whole events per 15 s poll."""
+    rng = np.random.default_rng(seed)
+    t = START + 15.0 * np.arange(int(3 * DAY_S / 15))
+    hour = (t % DAY_S) / 3600.0
+    per_poll = 15.0 * (0.05 + 0.03 * np.cos(2 * np.pi * (hour - 15.0) / 24.0))
+    return t, rng.poisson(per_poll) / 15.0
+
+
+def as_stored(t: np.ndarray, x: np.ndarray, at: float) -> tuple[np.ndarray, np.ndarray]:
+    """What the detector reads back: 5-minute means, then raw samples for the last day."""
+    old = t < at - DAY_S
+    bucket, inverse = np.unique(np.floor(t[old] / 300.0), return_inverse=True)
+    means = np.bincount(inverse, weights=x[old]) / np.bincount(inverse)
+    return np.concatenate([bucket * 300.0 + 150.0, t[~old]]), np.concatenate([means, x[~old]])
+
+
+@pytest.mark.parametrize("hours_ago", [0.1, 5.0, 23.5, 30.0, 60.0])
+@pytest.mark.parametrize("count", [1, 2])
+def test_an_impossible_sample_does_not_move_the_baseline(hours_ago: float, count: int) -> None:
+    at = START + 3 * DAY_S
+    t, x = error_rate_series()
+    spoiled = x.copy()
+    first = int(np.searchsorted(t, at - hours_ago * 3600.0))
+    spoiled[first : first + count] = 201_465.0  # the wake-up of 2026-12-24
+    clean = fit_baseline(*as_stored(t, x, at), at, floor=0.1)
+    fitted = fit_baseline(*as_stored(t, spoiled, at), at, floor=0.1)
+    assert clean is not None
+    assert fitted is not None
+    day = at + np.arange(0.0, DAY_S, 300.0)
+    shift = np.abs(fitted.expected(day) - clean.expected(day))
+    assert shift.max() < clean.scale  # less than the normal noise: 0.1 errors/s
+    assert fitted.scale == pytest.approx(clean.scale, rel=0.05)
+
+
+def test_bin_means_drop_the_extremes_of_each_bin() -> None:
+    values = [
+        *([1.0] * 18 + [5.0, 1e6]),  # 20 samples: 10 % is two from each side
+        *(2.0, 1e6, 3.0),  # three samples: the middle one
+        *(4.0, 8.0),  # too few to tell which one is wrong: plain mean
+        7.0,
+    ]
+    index = np.repeat([0, 1, 2, 4], [20, 3, 2, 1])
+    order = np.random.default_rng(0).permutation(index.size)
+    means = trimmed_bin_means(index[order], np.array(values)[order], 5)
+    np.testing.assert_allclose(means, [1.0, 3.0, 6.0, np.nan, 7.0])
 
 
 def test_bin_size_and_refit_schedule() -> None:

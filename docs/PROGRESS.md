@@ -232,7 +232,8 @@ Done (branch `feat/phase-3-detection`):
   machine reproduced every number.
 - `netsight-detector` worker: own consumer group created at the stream tail, baselines
   fitted from three days of database history at start-up and refitted after each UTC
-  midnight, cold series retried every 10 minutes, idempotent anomaly writes with
+  midnight, cold series retried after 15 s and then at doubling intervals up to 10
+  minutes (a fit needs history up to 5 minutes before now), idempotent anomaly writes with
   Spanish summaries, `anomalies.v1` events carrying the Redis entry time of the opening
   sample (Phase 4 alert latency), Prometheus metrics on port 9104. ADR-0013.
 - The simulator backfill now carries the agent's measurement noise, so baselines fitted
@@ -268,5 +269,11 @@ Pending / known limitations:
   cold after the upgrade. The gap was refilled with a one-off simulator backfill
   (2026-12-21 01:53 → 12-24 02:21, 60 s steps). After a long gap, `make clean && make up`
   is the documented way to start over (ADR-0013).
-- CI has not run yet: the first push to GitHub (2026-12-23) did not start a workflow
-  run; it runs on the next push to `main` or on a pull request.
+- First CI runs (2026-12-23, GitHub Actions):
+  1. Every Python job failed at set-up: `astral-sh/setup-uv@v10` does not resolve, because
+     the action publishes no floating major tags after v7. Pinned to `v10.4.2`.
+  2. Lint, types, tests with coverage, OpenAPI, frontend and the four multi-arch images
+     passed. The compose integration test failed on the two detector tests: on a
+     fresh stack the detector started while the writer was still storing the backfill,
+     fitted nothing, and only retried after 10 minutes. Fixed with retries after 15 s
+     at doubling intervals and a history-freshness check (ADR-0013).

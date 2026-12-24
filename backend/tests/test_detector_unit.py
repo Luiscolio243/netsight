@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import itertools
 from datetime import UTC, datetime
 from typing import Any
 
@@ -181,6 +182,46 @@ async def test_maintain_retries_cold_series_and_refits_after_midnight(bundle: Bu
     assert baseline is not None
     assert first is not None
     assert baseline.fitted_at == START + 3 * DAY_S > first.fitted_at
+
+
+async def test_cold_start_retries_soon_then_backs_off(bundle: Bundle) -> None:
+    t, x = cpu_series()
+    store = FakeStore()  # the writer has not stored the backfill yet
+    now = [START + 2 * DAY_S + 3600]
+    detector = Detector(OnlineScorer(bundle), store, InMemoryBus(), clock=lambda: now[0])  # type: ignore[arg-type]
+    calls: list[float] = []
+    load = detector.load_baselines
+
+    async def counting(at: float, *, only_cold: bool) -> int:
+        calls.append(asyncio.get_running_loop().time())
+        if len(calls) == 3:
+            store._history = {CPU: History(t, x)}  # backfill now in the database
+        return await load(at, only_cold=only_cold)
+
+    detector.load_baselines = counting  # type: ignore[method-assign]
+    stop = asyncio.Event()
+    task = asyncio.create_task(
+        detector.maintain(stop, rewarm_s=10.0, refit_delay_s=60, first_retry_s=0.02)
+    )
+    await asyncio.sleep(0.5)
+    stop.set()
+    await task
+    assert len(calls) == 3  # 0.02 s, +0.04 s, +0.08 s; then warm, back to rewarm_s
+    gaps = [b - a for a, b in itertools.pairwise(calls)]
+    assert gaps[1] > gaps[0] * 1.5
+    assert detector.scorer.series[CPU].baseline is not None
+
+
+async def test_history_still_being_written_is_not_fitted(bundle: Bundle) -> None:
+    t, x = cpu_series()
+    at = START + 2 * DAY_S + 3600
+    behind = t < at - 3600  # the writer is an hour behind
+    store = FakeStore({CPU: History(t[behind], x[behind])})
+    detector = Detector(OnlineScorer(bundle), store, InMemoryBus(), clock=lambda: at)  # type: ignore[arg-type]
+    assert await detector.load_baselines(at, only_cold=False) == 0
+    store._history = {CPU: History(t, x)}  # caught up
+    assert await detector.load_baselines(at, only_cold=True) == 1
+    assert detector.scorer.cold_series == 0
 
 
 async def test_wait_returns_early_on_stop() -> None:

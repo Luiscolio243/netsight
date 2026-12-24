@@ -181,19 +181,33 @@ def _gauge(text: str, name: str) -> float:
     raise AssertionError(f"{name} not exported")
 
 
+async def detector_warm() -> tuple[float, float]:
+    """Wait until the detector has fitted baselines for (nearly) every series. On a fresh
+    stack the writer may still be storing the backfill when the detector starts; the
+    detector retries cold series after 15 s, then at doubling intervals."""
+
+    async def probe() -> tuple[float, float] | None:
+        async with httpx.AsyncClient(timeout=10) as client:
+            text = (await client.get(DETECTOR_METRICS_URL)).text
+        series = _gauge(text, "netsight_detector_series")
+        cold = _gauge(text, "netsight_detector_cold_series")
+        return (series, cold) if series > 0 and cold <= 0.1 * series else None
+
+    counts, waited = await eventually(probe, timeout_s=240, every_s=5)
+    print(f"\ndetector tracks {counts[0]:.0f} series, {counts[1]:.0f} cold (waited {waited:.0f}s)")
+    return counts
+
+
 async def test_detector_is_warm_after_start() -> None:
-    async with httpx.AsyncClient(timeout=10) as client:
-        text = (await client.get(DETECTOR_METRICS_URL)).text
-    series = _gauge(text, "netsight_detector_series")
-    cold = _gauge(text, "netsight_detector_cold_series")
-    print(f"\ndetector tracks {series:.0f} series, {cold:.0f} cold")
+    series, cold = await detector_warm()
     assert series > 0
-    assert cold <= 0.1 * series, "baselines were not fitted from the backfilled history"
+    assert cold <= 0.1 * series
 
 
 async def test_detector_flags_an_injected_link_down(
     db: asyncpg.Connection, simulator: httpx.AsyncClient
 ) -> None:
+    await detector_warm()
     device = (await simulator.get("/devices")).json()[-2]
     interface = device["interfaces"][1]["name"]
     response = await simulator.post(

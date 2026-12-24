@@ -8,6 +8,9 @@ scrape_configs:
   - job_name: writer
     static_configs:
       - targets: ["writer:9103"]
+  - job_name: detector
+    static_configs:
+      - targets: ["detector:9104"]
   - job_name: agent
     static_configs:
       - targets: ["agent:9101"]

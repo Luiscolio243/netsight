@@ -146,6 +146,34 @@ services:
     restart: unless-stopped
     logging: *logging
 
+  detector:
+    build: *backend-build
+    command: ["netsight-detector"]
+    environment:
+      NETSIGHT_DATABASE_URL: *database-url
+      NETSIGHT_BUS_URL: redis://redis:6379/0
+      NETSIGHT_LOG_LEVEL: ${LOG_LEVEL:-INFO}
+      # iforest (default), zscore or stl: see docs/evaluation.md.
+      NETSIGHT_MODEL: ${NETSIGHT_MODEL:-iforest}
+    ports:
+      - "127.0.0.1:${DETECTOR_METRICS_PORT:-9104}:9104"
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+      redis:
+        condition: service_healthy
+      writer:
+        condition: service_healthy
+      backfill:  # baselines are fitted on the backfilled history at start-up
+        condition: service_completed_successfully
+    healthcheck:
+      test: ["CMD", "python", "-c",
+             "import urllib.request; urllib.request.urlopen('http://127.0.0.1:9104/metrics', timeout=3)"]
+      <<: *python-healthcheck
+      start_period: 60s
+    restart: unless-stopped
+    logging: *logging
+
   web:
     build:
       context: ../frontend

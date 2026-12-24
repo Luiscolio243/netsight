@@ -1,122 +1,147 @@
 # Benchmarks
 
-## Ingestion (Phase 1, local)
+## Ingesta (Fase 1, local)
 
 `make bench-ingest` (script: [`scripts/bench_ingest.py`](../../scripts/bench_ingest.py))
-measures how many samples per minute the pipeline (Redis Streams -> writer ->
-TimescaleDB) sustains on the local compose stack, and the ingest latency at each rate.
+mide cuántas muestras por minuto sostiene el pipeline (Redis Streams -> writer ->
+TimescaleDB) en el stack local de compose, y la latencia de ingesta a cada tasa.
 
-### Method
+### Método
 
-- **Load:** the simulator's direct mode publishes `MetricBatch` messages (the same
-  format the edge agent produces) to Redis: N synthetic devices, one batch per device
-  per second, 42 samples per batch (3 device metrics, 4 interfaces x 9 metrics, 3 probe
-  metrics). Values come from the same traffic model as the simulator, so they are
-  unique per timestamp: nothing is skipped as a duplicate.
-- **Steps:** increasing offered rates (default 60k -> 2M samples/min), 5 s warm-up (series
-  creation, cache fill) excluded, then a 60 s measured window. Between steps the writer
-  drains its backlog. The run stops at the first rate that is not sustained.
-- **Measured from the writer itself:** committed rows (`netsight_writer_rows_total`) and
-  the latency histogram `netsight_writer_ingest_latency_seconds` (from the message
-  entering Redis, broker clock, to the commit of its samples), read before and after
-  each window. Percentiles are interpolated inside histogram buckets, like Prometheus'
-  `histogram_quantile`, so they are as precise as the bucket bounds (5 ms ... 2 s).
-- **Sustained** means, over the measured window: committed >= 95% of offered, the backlog
-  left in the stream <= two publishing rounds, and p95 latency < 2 s. Rounds the load
-  generator could not publish on time are flagged; such a step measures the generator,
-  not the pipeline, and is reported as such.
-- **What it does not measure:** SNMP polling capacity (the Python SNMP responder of the
-  simulator is not a load target), network latency between agent and Redis, or a
-  multi-node setup. The Phase 5 load test repeats this on AWS.
-- One writer process, default settings (`batch_size=500`), everything on one laptop with
-  Docker Desktop (WSL 2). Results are hardware-dependent; each run writes its environment
-  (CPU, Docker resources, commit) into the JSON report.
+- **Carga:** el modo directo del simulador publica mensajes `MetricBatch` (el mismo
+  formato que produce el agente de borde) a Redis: N dispositivos sintéticos, un lote por
+  dispositivo por segundo, 42 muestras por lote (3 métricas del dispositivo, 4 interfaces
+  x 9 métricas, 3 métricas de sondas). Los valores salen del mismo modelo de tráfico que
+  el simulador, así que son únicos por timestamp: nada se descarta como duplicado.
+- **Escalones:** tasas ofrecidas crecientes (por defecto de 60 mil a 2 millones de
+  muestras/min), 5 s de calentamiento (creación de series, llenado de caché) que no se
+  cuentan y luego una ventana medida de 60 s. Entre escalones el writer vacía lo
+  acumulado. La corrida se detiene en la primera tasa que no se sostiene.
+- **Medido desde el propio writer:** filas confirmadas (`netsight_writer_rows_total`) y
+  el histograma de latencia `netsight_writer_ingest_latency_seconds` (desde que el
+  mensaje entra a Redis, con el reloj del broker, hasta el commit de sus muestras),
+  leídos antes y después de cada ventana. Los percentiles se interpolan dentro de los
+  buckets del histograma, como `histogram_quantile` de Prometheus, así que son tan
+  precisos como los límites de los buckets (5 ms ... 2 s).
+- **Sostenido** significa, durante la ventana medida: lo confirmado es >= 95 % de lo
+  ofrecido, lo que queda acumulado en el stream es <= dos rondas de publicación y la
+  latencia p95 es < 2 s. Las rondas que el generador de carga no pudo publicar a tiempo
+  se marcan; un escalón así mide al generador, no al pipeline, y se reporta como tal.
+- **Qué no mide:** la capacidad de sondeo SNMP (el responder SNMP en Python del
+  simulador no es un objetivo de carga), la latencia de red entre el agente y Redis, ni
+  una instalación de varios nodos. La prueba de carga de la Fase 5 repite esto en AWS.
+- Un solo proceso writer, configuración por defecto (`batch_size=500`), todo en una
+  laptop con Docker Desktop (WSL 2). Los resultados dependen del hardware; cada corrida
+  escribe su entorno (CPU, recursos de Docker, commit) en el reporte JSON.
 
-### Results — 2026-12-20 (commit `7e52d14`)
+### Resultados — 2026-12-20 (commit `7e52d14`)
 
-Host: Intel i5-1240P laptop (16 logical CPUs), Windows 11, Docker Desktop on WSL 2 with
-16 CPUs and 8 GB RAM for containers. Load generator on the same host.
+Equipo: laptop Intel i5-1240P (16 CPU lógicas), Windows 11, Docker Desktop en WSL 2 con
+16 CPU y 8 GB de RAM para los contenedores. El generador de carga corre en el mismo
+equipo.
 
-| offered / min | devices | committed / min | p50 | p95 | p99 | backlog left | result |
+| ofrecido / min | dispositivos | confirmado / min | p50 | p95 | p99 | acumulado al final | resultado |
 |---:|---:|---:|---:|---:|---:|---:|---|
-| 60,480 | 24 | 62,277 | 31 ms | 48 ms | 83 ms | 0 | sustained |
-| 249,480 | 99 | 251,415 | 115 ms | 148 ms | 169 ms | 0 | sustained |
-| 498,960 | 198 | 501,133 | 234 ms | 328 ms | 466 ms | 0 | sustained |
-| 1,000,440 | 397 | 1,003,750 | 407 ms | 618 ms | 724 ms | 0 | sustained |
-| **1,499,400** | **595** | **1,507,840** | **584 ms** | **743 ms** | **914 ms** | **0** | **sustained** |
-| 2,000,880 | 794 | 1,897,647 | 6.2 s | 9.6 s | 9.9 s | 5,216 | writer behind, backlog growing |
+| 60,480 | 24 | 62,277 | 31 ms | 48 ms | 83 ms | 0 | sostenido |
+| 249,480 | 99 | 251,415 | 115 ms | 148 ms | 169 ms | 0 | sostenido |
+| 498,960 | 198 | 501,133 | 234 ms | 328 ms | 466 ms | 0 | sostenido |
+| 1,000,440 | 397 | 1,003,750 | 407 ms | 618 ms | 724 ms | 0 | sostenido |
+| **1,499,400** | **595** | **1,507,840** | **584 ms** | **743 ms** | **914 ms** | **0** | **sostenido** |
+| 2,000,880 | 794 | 1,897,647 | 6.2 s | 9.6 s | 9.9 s | 5,216 | el writer se atrasa, lo acumulado crece |
 
-**Maximum sustained ingestion: ~1.5 million samples/min (p95 ingest latency 0.74 s)**,
-about 30x the 50,000/min floor. The writer saturates between 1.5 and 2 million
-samples/min; the load generator was never late, so the limit is the pipeline.
+**Ingesta máxima sostenida: ~1.5 millones de muestras/min (latencia de ingesta p95 de
+0.74 s)**, unas 30 veces el piso de 50,000/min. El writer se satura entre 1.5 y 2
+millones de muestras/min; el generador de carga nunca se atrasó, así que el límite es el
+pipeline.
 
-Reading the numbers:
+Cómo leer los números:
 
-- Committed slightly exceeds offered because the live simulated fleet (10 devices,
-  ~1,700 samples/min) keeps running during the benchmark.
-- Latency grows with load even while sustained: one writer process handles one batch of
-  up to 500 messages (~21,000 samples) at a time, so at high rates messages wait for the
-  previous insert. Running several writer consumers in the same group, or smaller
-  batches, are the knobs if Phases 3–4 need lower ingest latency at high volume. At the
-  simulated fleet's real rate (10 devices, ~1,780 samples/min) the ingest latency over a
-  60 s window was p50 7.6 ms, p95 15 ms, p99 20 ms.
-- The test devices are deleted after the run (`--keep-data` keeps them).
+- Lo confirmado supera un poco a lo ofrecido porque la flota simulada en vivo (10
+  dispositivos, ~1,700 muestras/min) sigue corriendo durante el benchmark.
+- La latencia crece con la carga incluso cuando se sostiene: un proceso writer maneja un
+  lote de hasta 500 mensajes (~21,000 muestras) a la vez, así que a tasas altas los
+  mensajes esperan a que termine el insert anterior. Correr varios consumidores writer
+  en el mismo grupo, o usar lotes más chicos, son las palancas si las Fases 3–4
+  necesitan menos latencia de ingesta a alto volumen. A la tasa real de la flota
+  simulada (10 dispositivos, ~1,780 muestras/min), la latencia de ingesta en una ventana
+  de 60 s fue p50 7.6 ms, p95 15 ms y p99 20 ms.
+- Los dispositivos de prueba se borran al terminar (`--keep-data` los conserva).
 
-Raw report: [`ingest-latest.json`](ingest-latest.json).
+Reporte crudo: [`ingest-latest.json`](ingest-latest.json).
 
-## API and live feed (Phase 2, local)
+## API y feed en vivo (Fase 2, local)
 
-`make bench-api` (script: [`scripts/bench_api.py`](../../scripts/bench_api.py)) measures
-the latency of the requests the dashboard makes and the lag of the live WebSocket feed,
-on the local compose stack with the simulated fleet running.
+`make bench-api` (script: [`scripts/bench_api.py`](../../scripts/bench_api.py)) mide la
+latencia de las peticiones que hace el dashboard y el retraso del feed en vivo por
+WebSocket, en el stack local de compose con la flota simulada corriendo.
 
-### Method
+### Método
 
-- **REST:** for each request, 10 warm-up calls, then 200 sequential calls timed on the
-  client with one reused connection (as a browser does), straight to the API container
-  (port 8000; the nginx hop of the dashboard is not included). Percentiles are nearest-rank
-  over the 200 timings. The metrics requests are the device page's: 10 metrics (5 of
-  them for one interface) over the dashboard's ranges, with the API's automatic
-  resolution (raw ≤ 6 h, 5-minute buckets ≤ 7 d, hourly beyond) and its point caps.
-- **Live:** one WebSocket client subscribed to every device for 60 s. *Client lag* is
-  the time from the batch entering Redis (stream entry id, broker clock) to its arrival
-  at the client; *server push* is the API's own histogram
-  `netsight_api_ws_push_latency_seconds` (entry into Redis → handed to the socket),
-  interpolated inside its buckets, so it is only as precise as the bucket bounds.
-- **Data:** 10 simulated devices, 430 series, 1.32 million raw samples covering
-  ~2 days (backfill + live), 164 seeded anomalies. The 7 d and 30 d ranges therefore
-  return ~2 days of buckets; with a full month they would return more points (capped).
-- **Not measured here:** concurrent users (the Phase 5 load test covers that), a cold
-  database cache, or the browser's rendering time.
+- **REST:** para cada petición, 10 llamadas de calentamiento y luego 200 llamadas
+  secuenciales cronometradas en el cliente con una sola conexión reutilizada (como hace
+  un navegador), directo al contenedor de la API (puerto 8000; no incluye el salto por el
+  nginx del dashboard). Los percentiles son por rango más cercano sobre los 200 tiempos.
+  Las peticiones de métricas son las de la página de un dispositivo: 10 métricas (5 de
+  ellas de una interfaz) en los rangos del dashboard, con la resolución automática de la
+  API (crudo ≤ 6 h, buckets de 5 minutos ≤ 7 d, por hora más allá) y sus límites de
+  puntos.
+- **En vivo:** un cliente WebSocket suscrito a todos los dispositivos durante 60 s. El
+  *retraso en el cliente* es el tiempo desde que el lote entra a Redis (id de la entrada
+  del stream, reloj del broker) hasta que llega al cliente; el *envío del servidor* es el
+  histograma propio de la API `netsight_api_ws_push_latency_seconds` (entrada a Redis →
+  entregado al socket), interpolado dentro de sus buckets, así que solo es tan preciso
+  como los límites de los buckets.
+- **Datos:** 10 dispositivos simulados, 430 series, 1.32 millones de muestras crudas que
+  cubren ~2 días (backfill + en vivo), 164 anomalías sembradas. Por eso los rangos de 7 d
+  y 30 d devuelven ~2 días de buckets; con un mes completo devolverían más puntos (con
+  límite).
+- **Qué no se mide aquí:** usuarios concurrentes (lo cubre la prueba de carga de la
+  Fase 5), una caché de la base en frío, ni el tiempo de dibujo del navegador.
 
-### Results — 2026-12-20 (commit `aeedc19`)
+### Resultados — 2026-12-20 (commit `aeedc19`)
 
-Same host as the ingestion benchmark (i5-1240P, Docker Desktop on WSL 2).
+El mismo equipo que en el benchmark de ingesta (i5-1240P, Docker Desktop en WSL 2).
 
-| Request | Resolution | Points returned | p50 | p95 | p99 | max |
+| Petición | Resolución | Puntos devueltos | p50 | p95 | p99 | máx. |
 |---|---|---:|---:|---:|---:|---:|
-| `GET /devices` (10 devices, live status) | — | — | 12.1 ms | 16.9 ms | 18.1 ms | 20.1 ms |
+| `GET /devices` (10 dispositivos, estado en vivo) | — | — | 12.1 ms | 16.9 ms | 18.1 ms | 20.1 ms |
 | `GET /devices/{name}` | — | — | 12.8 ms | 14.9 ms | 16.1 ms | 20.2 ms |
-| `GET /anomalies` (200 rows) | — | — | 15.1 ms | 18.6 ms | 56.4 ms | 83.5 ms |
-| metrics, 1 hour | raw | 2,692 | 24.3 ms | 30.6 ms | 63.8 ms | 66.5 ms |
-| metrics, 6 hours | raw | 5,809 | 38.5 ms | 58.9 ms | 90.0 ms | 102.4 ms |
-| metrics, 24 hours | 5 min | 2,890 | 28.4 ms | 40.2 ms | 69.1 ms | 71.3 ms |
-| metrics, 7 days | 5 min | 5,900 | 45.6 ms | 60.0 ms | 94.4 ms | 129.9 ms |
-| metrics, 30 days | 1 hour | 500 | 18.7 ms | 26.4 ms | 34.2 ms | 40.7 ms |
+| `GET /anomalies` (200 filas) | — | — | 15.1 ms | 18.6 ms | 56.4 ms | 83.5 ms |
+| métricas, 1 hora | crudo | 2,692 | 24.3 ms | 30.6 ms | 63.8 ms | 66.5 ms |
+| métricas, 6 horas | crudo | 5,809 | 38.5 ms | 58.9 ms | 90.0 ms | 102.4 ms |
+| métricas, 24 horas | 5 min | 2,890 | 28.4 ms | 40.2 ms | 69.1 ms | 71.3 ms |
+| métricas, 7 días | 5 min | 5,900 | 45.6 ms | 60.0 ms | 94.4 ms | 129.9 ms |
+| métricas, 30 días | 1 hora | 500 | 18.7 ms | 26.4 ms | 34.2 ms | 40.7 ms |
 
-| Live feed (60 s, 10 devices) | p50 | p95 | max |
+| Feed en vivo (60 s, 10 dispositivos) | p50 | p95 | máx. |
 |---|---:|---:|---:|
-| Client lag, Redis entry → WebSocket client (100 messages) | 2.1 ms | 4.4 ms | 4.7 ms |
-| Server push, Redis entry → socket (API histogram) | 2.5 ms | 4.8 ms | — |
+| Retraso en el cliente, entrada a Redis → cliente WebSocket (100 mensajes) | 2.1 ms | 4.4 ms | 4.7 ms |
+| Envío del servidor, entrada a Redis → socket (histograma de la API) | 2.5 ms | 4.8 ms | — |
 
-Reading the numbers:
+Cómo leer los números:
 
-- Every dashboard request stays under 60 ms at p95; the slowest are the ones returning
-  the most points (6 h raw, 7 d of 5-minute buckets), so the cost is in reading and
-  serialising samples, not in the request handling.
-- The live feed adds a few milliseconds on top of ingestion: the browser sees a sample
-  about as soon as Redis has it, independently of the database write (browser rendering
-  time not included).
-- The integration test measures the same lag through nginx: 2–4 ms.
+- Todas las peticiones del dashboard se quedan por debajo de 60 ms en p95; las más
+  lentas son las que devuelven más puntos (6 h en crudo, 7 d en buckets de 5 minutos),
+  así que el costo está en leer y serializar muestras, no en atender la petición.
+- El feed en vivo agrega unos pocos milisegundos sobre la ingesta: el navegador ve una
+  muestra casi en cuanto Redis la tiene, sin depender de la escritura en la base (sin
+  contar el tiempo de dibujo del navegador).
+- La prueba de integración mide el mismo retraso a través de nginx: 2–4 ms.
 
-Raw report: [`api-latest.json`](api-latest.json).
+Reporte crudo: [`api-latest.json`](api-latest.json).
+
+## Detección en vivo (Fase 3, local)
+
+`make live-detection HOURS=1` (script:
+[`scripts/live_detection.py`](../../scripts/live_detection.py)) compara las anomalías que
+abrió el detector en vivo con el registro de fallas del simulador, con la misma
+definición por evento que la evaluación fuera de línea (tolerancia de 300 s). Las fallas
+que siguen en curso se listan aparte y las falsas alarmas se cuentan por
+dispositivo-hora de toda la flota.
+
+Resultado del 2026-12-24 (UTC), una hora con el Isolation Forest, antes de que el z-score
+fuera el modelo por defecto: 5 de 5 fallas detectadas, 1 evento de falsa alarma (0.10
+por dispositivo-hora), retraso mediano de 25 s. El análisis está en
+[`docs/evaluation.md`](../evaluation.md#verificación-en-vivo-stack-de-compose).
+
+Reporte crudo: [`live-detection.json`](live-detection.json).

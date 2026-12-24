@@ -1,47 +1,52 @@
-# ADR-0003: Event-level precision, recall and F1 with an explicit tolerance window
+# ADR-0003: Precision, recall y F1 por evento con una ventana de tolerancia explícita
 
-- **Status:** Accepted; parameters fixed in Phase 3 (see *Parameters* below and
+- **Estado:** Aceptado; parámetros fijados en la Fase 3 (ver *Parámetros* abajo y
   `docs/evaluation.md`)
-- **Date:** 2026-12-18
+- **Fecha:** 2026-12-18
 
-## Context
+## Contexto
 
-Network faults are intervals (a link is down for 4 minutes), while detectors emit
-alarms on individual samples. Point-wise metrics reward long faults, punish a detector
-that fires once at the right moment, and can be inflated by "point adjustment"
-tricks. Operators care about two things: was the incident caught, and how many false
-incidents were raised.
+Las fallas de red son intervalos (un enlace pasa 4 minutos caído), mientras que los
+detectores emiten alarmas sobre muestras individuales. Las métricas punto por punto
+premian las fallas largas, castigan a un detector que dispara una sola vez en el momento
+correcto y se pueden inflar con trucos de "ajuste por punto". A un operador le importan
+dos cosas: si se detectó el incidente y cuántos incidentes falsos se levantaron.
 
-## Decision
+## Decisión
 
-- A labelled fault is an interval `[start, end]`.
-- A fault is **detected** if at least one alarm falls within
-  `[start, end + tolerance]`. The tolerance is an explicit, documented parameter.
-- Alarms outside every tolerance window are merged into **false-positive events**
-  (consecutive alarms closer than a gap threshold count as one event).
-- Precision = detected-alarm events / all alarm events; recall = detected faults /
-  all faults; F1 is their harmonic mean.
-- **Detection delay** = first alarm inside the window − fault start, reported as median
-  and p95, separately from F1.
-- The same definition is applied to the synthetic test set and to NAB (using NAB's
-  labelled anomaly windows); NAB's own score may be reported in addition.
+- Una falla etiquetada es un intervalo `[inicio, fin]`.
+- Una falla se considera **detectada** si al menos una alarma cae dentro de
+  `[inicio, fin + tolerancia]`. La tolerancia es un parámetro explícito y documentado.
+- Las alarmas que quedan fuera de todas las ventanas de tolerancia se agrupan en
+  **eventos de falso positivo** (las alarmas consecutivas más cercanas que un umbral de
+  separación cuentan como un solo evento).
+- Precision = eventos de alarma que detectan una falla / todos los eventos de alarma;
+  recall = fallas detectadas / todas las fallas; F1 es su media armónica.
+- **Retraso de detección** = primera alarma dentro de la ventana − inicio de la falla;
+  se reporta la mediana y el p95, aparte del F1.
+- La misma definición se aplica al set sintético de prueba y a NAB (con las ventanas de
+  anomalía etiquetadas de NAB); el puntaje propio de NAB se puede reportar además.
 
-## Parameters (Phase 3)
+## Parámetros (Fase 3)
 
-- Tolerance: **300 s** after the fault ends. A detection counts for a fault only if it is
-  on a series the fault affects (same device, same interface for interface faults, a
-  metric the fault disturbs); elsewhere it is a false alarm.
-- False-positive events: per device, a group starts at a false alarm and absorbs the
-  false alarms that open less than **300 s** after it. Groups do not chain, so a
-  detector that alarms all day long cannot collapse into one event.
-- An alarm is an *anomaly opening* (two of the last three samples flagged), not a single
-  flagged sample; see `docs/evaluation.md`.
-- NAB: the window itself is the tolerance (no extra slack); false alarms are grouped
-  per series, 20 sampling intervals apart. NAB's own score is not reported.
+- Tolerancia: **300 s** después de que termina la falla. Una detección cuenta para una
+  falla solo si está en una serie que la falla afecta (mismo dispositivo, misma
+  interfaz en las fallas de interfaz, una métrica que la falla altera); en cualquier
+  otra serie es una falsa alarma.
+- Eventos de falso positivo: por dispositivo, un grupo empieza en una falsa alarma y
+  absorbe las falsas alarmas que se abren menos de **300 s** después de ella. Los grupos
+  no se encadenan, así que un detector que alarma todo el día no puede quedar reducido a
+  un solo evento.
+- Una alarma es la *apertura de una anomalía* (dos de las últimas tres muestras
+  marcadas), no una sola muestra marcada; ver `docs/evaluation.md`.
+- NAB: la propia ventana es la tolerancia (sin holgura extra); las falsas alarmas se
+  agrupan por serie, separadas 20 intervalos de muestreo. El puntaje propio de NAB no se
+  reporta.
 
-## Consequences
+## Consecuencias
 
-- Results are comparable across models and honest about false alarms.
-- The tolerance value changes the numbers, so it is always printed next to them.
-- Evaluation code is unit-tested on hand-made cases (exact boundaries, overlapping
-  faults, alarm bursts).
+- Los resultados son comparables entre modelos y honestos con las falsas alarmas.
+- El valor de la tolerancia cambia los números, así que siempre se imprime junto a
+  ellos.
+- El código de evaluación tiene pruebas unitarias sobre casos hechos a mano (bordes
+  exactos, fallas que se traslapan, ráfagas de alarmas).

@@ -1,35 +1,39 @@
-# ADR-0001: Redis Streams behind a `MessageBus` interface
+# ADR-0001: Redis Streams detrás de una interfaz `MessageBus`
 
-- **Status:** Accepted
-- **Date:** 2026-12-18
+- **Estado:** Aceptado
+- **Fecha:** 2026-12-18
 
-## Context
+## Contexto
 
-Collectors produce a continuous flow of metric batches and syslog events that several
-independent consumers need: the storage writer, the online detector and the live
-dashboard. We need buffering, consumer groups and replay of unacknowledged messages, on
-a footprint small enough for a laptop, a Raspberry Pi edge and a single t4g instance.
-Kafka gives the strongest guarantees but is heavy to run for this scale; MQTT fits the
-edge but has no consumer groups or retention by itself.
+Los recolectores producen un flujo continuo de lotes de métricas y eventos de syslog que
+necesitan varios consumidores independientes: el writer de almacenamiento, el detector
+en línea y el dashboard en vivo. Hace falta búfer, grupos de consumidores y reenvío de
+los mensajes sin confirmar, con un tamaño que quepa en una laptop, en una Raspberry Pi
+de borde y en una sola instancia t4g. Kafka da las garantías más fuertes, pero es
+pesado de operar a esta escala; MQTT encaja en el borde, pero por sí solo no tiene
+grupos de consumidores ni retención.
 
-## Decision
+## Decisión
 
-- Producers and consumers depend only on a small `MessageBus` protocol
-  (`publish`, `consume` with consumer groups, `ack`, `tail` for broadcast) defined in
-  `netsight_common.bus`.
-- The first implementation uses **Redis Streams**: `XADD ... MAXLEN ~` for bounded
-  memory, `XREADGROUP` + `XACK`, `XAUTOCLAIM` to recover messages from crashed
-  consumers, and a dead-letter stream after N delivery attempts.
-- An in-memory implementation backs the unit tests.
-- Delivery is **at-least-once**; every consumer is idempotent.
-- Messages are versioned Pydantic v2 models (`metrics.v1`, `syslog.v1`, `anomalies.v1`)
-  encoded as JSON; one message carries one batch of samples.
+- Productores y consumidores dependen solo de un protocolo `MessageBus` pequeño
+  (`publish`, `consume` con grupos de consumidores, `ack`, `tail` para difusión),
+  definido en `netsight_common.bus`.
+- La primera implementación usa **Redis Streams**: `XADD ... MAXLEN ~` para acotar la
+  memoria, `XREADGROUP` + `XACK`, `XAUTOCLAIM` para recuperar los mensajes de
+  consumidores caídos y un stream de mensajes muertos (dead-letter) después de N
+  intentos de entrega.
+- Una implementación en memoria respalda las pruebas unitarias.
+- La entrega es **al menos una vez**; todos los consumidores son idempotentes.
+- Los mensajes son modelos Pydantic v2 versionados (`metrics.v1`, `syslog.v1`,
+  `anomalies.v1`) codificados en JSON; un mensaje lleva un lote de muestras.
 
-## Consequences
+## Consecuencias
 
-- Kafka or MQTT can be added as another implementation without touching callers.
-- Redis is a single point of failure in the MVP; HA is out of scope and documented.
-- Stream length is capped, so a long consumer outage loses the oldest data; consumer lag
-  is exported to Prometheus to make this visible.
-- JSON costs CPU; if the load test shows it is the bottleneck we switch the codec, not
-  the interface.
+- Se puede agregar Kafka o MQTT como otra implementación sin tocar a quien la usa.
+- Redis es un punto único de falla en el MVP; la alta disponibilidad queda fuera de
+  alcance y documentada.
+- La longitud del stream está acotada, así que una caída larga de un consumidor pierde
+  los datos más viejos; el retraso de cada consumidor se exporta a Prometheus para que
+  se vea.
+- JSON cuesta CPU; si la prueba de carga muestra que es el cuello de botella, se cambia
+  el codec, no la interfaz.

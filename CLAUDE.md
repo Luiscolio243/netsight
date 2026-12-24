@@ -109,13 +109,13 @@ Trabaja una fase a la vez. Al terminar cada una, detente y muéstrame el resumen
 
 ### Fase 6 – Documentación
 
-- README en inglés: diagrama de arquitectura (Mermaid), cómo correrlo en local con un comando, demo y resultados medibles (incluido el resultado en NAB).
+- README en español: diagrama de arquitectura (Mermaid), cómo correrlo en local con un comando, demo y resultados medibles (incluido el resultado en NAB).
 - ADRs cortos para las decisiones importantes (Redis Streams, Timescale fuera de RDS, métrica por evento, etc.).
 - Guion de un video demo de 3 minutos.
 
 ## Reglas de trabajo
 
-- **Idioma:** código, comentarios, nombres, commits, README y ADRs en inglés. Conmigo hablas en español.
+- **Idioma:** el código, los comentarios, los docstrings, los nombres y los logs van en inglés. La documentación (README, `docs/`, ADRs, `PROGRESS.md`), la descripción del repo en GitHub y los mensajes de commit van en español (los tipos de Conventional Commits, como `feat:` o `fix:`, se quedan igual). Todo lo que lee el operador (dashboard, resúmenes de anomalías, alertas) va en español. Conmigo hablas en español. (Decisión del 2026-12-23; el historial ya publicado no se reescribe.)
 - Antes de escribir código de cada fase, dame un plan corto y espera mi confirmación.
 - Código tipado (mypy o pyright estricto, TypeScript `strict`), lint con ruff y eslint, formateo automático y pre-commit.
 - Pruebas desde el inicio (pytest, vitest). Cobertura mínima del 70% en `backend/` y `ml/`, verificada en CI.

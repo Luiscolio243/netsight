@@ -1,30 +1,34 @@
-# ADR-0005: One edge agent with pluggable collectors; rates computed at the edge
+# ADR-0005: Un solo agente de borde con recolectores enchufables; tasas calculadas en el borde
 
-- **Status:** Accepted
-- **Date:** 2026-12-18
+- **Estado:** Aceptado
+- **Fecha:** 2026-12-18
 
-## Context
+## Contexto
 
-Collection must run in Docker and on a Raspberry Pi (arm64) with little memory. SNMP
-interface counters are cumulative (Counter64) and must be turned into rates, handling
-counter wraps and device reboots.
+La recolección debe correr en Docker y en una Raspberry Pi (arm64) con poca memoria. Los
+contadores SNMP de interfaz son acumulativos (Counter64) y hay que convertirlos en tasas,
+contemplando el desbordamiento del contador y los reinicios del equipo.
 
-## Decision
+## Decisión
 
-- A single asyncio process, `netsight-agent`, runs the enabled collectors as tasks:
-  SNMP poller (pysnmp, v2c and v3), ICMP/TCP prober, UDP syslog listener.
-- Configuration is one YAML file validated with Pydantic (devices, SNMP version and
-  credentials *references*, intervals). Secrets come from environment variables, never
-  from the YAML.
-- The agent keeps the previous counter per interface and publishes **rates**; it detects
-  wraps and resets using `sysUpTime` and drops the affected interval instead of
-  emitting a bogus spike.
-- A bounded in-memory buffer absorbs short bus outages; dropped samples are counted and
-  exported as a metric.
-- The agent depends only on `netsight_common` (no FastAPI, SQLAlchemy or ML libraries).
+- Un solo proceso asyncio, `netsight-agent`, corre los recolectores habilitados como
+  tareas: el sondeo SNMP (pysnmp, v2c y v3), la sonda ICMP/TCP y el listener de syslog
+  por UDP.
+- La configuración es un archivo YAML validado con Pydantic (dispositivos, versión de
+  SNMP y *referencias* a credenciales, intervalos). Los secretos vienen de variables de
+  entorno, nunca del YAML.
+- El agente guarda el contador anterior de cada interfaz y publica **tasas**; detecta los
+  desbordamientos y reinicios con `sysUpTime` y descarta ese intervalo en vez de emitir
+  un pico falso.
+- Un búfer en memoria acotado absorbe caídas cortas del bus; las muestras descartadas se
+  cuentan y se exportan como métrica.
+- El agente depende solo de `netsight_common` (sin FastAPI, SQLAlchemy ni librerías de
+  ML).
 
-## Consequences
+## Consecuencias
 
-- One small image to build for amd64 and arm64, one process to supervise on the Pi.
-- The backend stays stateless with respect to counters.
-- A crash of the agent loses the in-memory buffer; acceptable for monitoring data.
+- Una sola imagen pequeña que construir para amd64 y arm64, y un solo proceso que
+  supervisar en la Pi.
+- El backend no guarda estado de contadores.
+- Si el agente se cae, se pierde el búfer en memoria; es aceptable para datos de
+  monitoreo.

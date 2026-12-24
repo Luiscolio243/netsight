@@ -1,22 +1,24 @@
-# ADR-0009: Email through SMTP in every environment
+# ADR-0009: Correo por SMTP en todos los entornos
 
-- **Status:** Accepted
-- **Date:** 2026-12-18
+- **Estado:** Aceptado
+- **Fecha:** 2026-12-18
 
-## Context
+## Contexto
 
-Alerts are sent by email through a local SMTP server during development and through
-Amazon SES in AWS. Two code paths (SMTP locally, SES API in the cloud) would mean the
-cloud path is only exercised in the cloud.
+Las alertas se envían por correo a través de un servidor SMTP local durante el
+desarrollo y a través de Amazon SES en AWS. Dos caminos de código (SMTP en local, la API
+de SES en la nube) harían que el camino de la nube solo se ejercitara en la nube.
 
-## Decision
+## Decisión
 
-- The alerter has a single SMTP notifier (async).
-- Locally it points at **Mailpit**, whose web UI shows the received emails in the demo.
-- In AWS it points at the **SES SMTP interface** with SMTP credentials stored in Secrets
-  Manager.
+- El alerter tiene un solo notificador SMTP (asíncrono).
+- En local apunta a **Mailpit**, cuya interfaz web muestra los correos recibidos durante
+  el demo.
+- En AWS apunta a la **interfaz SMTP de SES**, con credenciales SMTP guardadas en
+  Secrets Manager.
 
-## Consequences
+## Consecuencias
 
-- The same code is tested locally and runs in the cloud; only configuration changes.
-- SES sandbox restrictions (verified recipients) apply in AWS and are documented.
+- El mismo código se prueba en local y corre en la nube; solo cambia la configuración.
+- Las restricciones del sandbox de SES (destinatarios verificados) aplican en AWS y
+  quedan documentadas.

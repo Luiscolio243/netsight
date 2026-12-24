@@ -1,22 +1,24 @@
-# ADR-0010: ECharts for the dashboard's time-series charts
+# ADR-0010: ECharts para las gráficas de series de tiempo del dashboard
 
-- **Status:** Accepted
-- **Date:** 2026-12-18
+- **Estado:** Aceptado
+- **Fecha:** 2026-12-18
 
-## Context
+## Contexto
 
-The device detail view shows several metrics over ranges from minutes to months, with
-anomaly intervals highlighted and live points appended over WebSocket. The stack allows
-Recharts or ECharts.
+La vista de detalle de un dispositivo muestra varias métricas en rangos que van de
+minutos a meses, con los intervalos de anomalía resaltados y puntos en vivo que llegan
+por WebSocket. El stack permite Recharts o ECharts.
 
-## Decision
+## Decisión
 
-Use **Apache ECharts** through a thin typed React wrapper.
+Usar **Apache ECharts** a través de un envoltorio de React delgado y tipado.
 
-## Consequences
+## Consecuencias
 
-- Canvas rendering, data sampling and built-in zoom (`dataZoom`) handle tens of thousands
-  of points per chart; `markArea` draws anomaly intervals.
-- Larger bundle than Recharts; mitigated by importing only the needed ECharts modules.
-- Less idiomatic React than Recharts; the wrapper isolates the imperative API and is
-  covered by Vitest.
+- El renderizado en canvas, el muestreo de datos y el zoom integrado (`dataZoom`)
+  manejan decenas de miles de puntos por gráfica; `markArea` dibuja los intervalos de
+  anomalía.
+- El bundle es más grande que con Recharts; se mitiga importando solo los módulos de
+  ECharts que se usan.
+- Es menos idiomático en React que Recharts; el envoltorio aísla la API imperativa y lo
+  cubren pruebas con Vitest.

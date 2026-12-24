@@ -161,6 +161,8 @@ class Outcome:
     """Notices to deliver now (fired, escalated, reopened)."""
     scheduled: list[int] = field(default_factory=list)
     """Notices that wait for their ``next_attempt_at`` (resolved)."""
+    late: bool = False
+    """The anomaly had already ended: recorded, nobody notified."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -278,24 +280,32 @@ class AlertStore:
             if anomaly is None or anomaly["device_id"] is None:
                 return Outcome("no_alert")
             key = dedup_key(event.device, event.interface, event.metric)
+            # Already over: the alerter is catching up after downtime, or its "closed"
+            # event was handled first. Record it for the history, but tell nobody about
+            # something that ended while we were not looking.
+            late = anomaly["ended_at"] is not None
             row = await connection.fetchrow(_FIND, key, now - timedelta(seconds=cooldown_s))
             if row is None:
-                outcome = await self._fire(connection, event, rule, anomaly, key, now)
+                outcome = await self._fire(
+                    connection, event, rule, anomaly, key, now, notify=not late
+                )
             else:
-                outcome = await self._fold(connection, event, rule, row, now)
-            if anomaly["ended_at"] is not None:
-                # Its "closed" event was handled first (a retry after a failure) or the
-                # alerter is catching up: the anomaly is already over, close it here too.
+                outcome = await self._fold(connection, event, rule, row, now, notify=not late)
+            if late:
                 closed = await self._close(
                     connection, event.anomaly_id, anomaly["ended_at"], now, resolve_hold_s
                 )
                 outcome.scheduled.extend(closed.scheduled)
+                outcome.late = True
             return outcome
 
     async def _fire(  # noqa: PLR0917
         self, connection: Any, event: AnomalyEvent, rule: Rule, anomaly: Any, key: str,
-        now: datetime,
+        now: datetime, *, notify: bool,
     ) -> Outcome:  # fmt: skip
+        channels: list[str] = list(rule.channels) if notify else []
+        # A late one fired, as far as history goes, when the detector saw it.
+        fired_at = now if notify else event.detected_at
         alert_id: int = await connection.fetchval(
             _INSERT_ALERT,
             event.anomaly_id,
@@ -308,16 +318,17 @@ class AlertStore:
             event.severity,
             title_of(event.summary),
             event.summary,
-            now,
-            list(rule.channels),
+            fired_at,
+            channels,
         )
         await connection.execute(_LINK, event.anomaly_id, alert_id, now)
-        ids = await self._notices(connection, alert_id, event, "fired", list(rule.channels), now)
+        ids = await self._notices(connection, alert_id, event, "fired", channels, now)
         return Outcome("fired", alert_id, immediate=ids)
 
     async def _fold(
-        self, connection: Any, event: AnomalyEvent, rule: Rule, row: Any, now: datetime
-    ) -> Outcome:
+        self, connection: Any, event: AnomalyEvent, rule: Rule, row: Any, now: datetime,
+        *, notify: bool,
+    ) -> Outcome:  # fmt: skip
         alert_id: int = row["id"]
         await connection.execute(_LINK, event.anomaly_id, alert_id, now)
         tell_reopened = False
@@ -343,6 +354,8 @@ class AlertStore:
                 event.summary,
             )
         kind: NoticeKind
+        if not notify:
+            return Outcome(action, alert_id)
         if tell_reopened:
             kind, channels = "reopened", sorted({*row["channels"], *rule.channels})
         elif escalated:

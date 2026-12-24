@@ -26,6 +26,7 @@ dependencies = [
 netsight-migrate = "netsight_backend.db.migrate:main"
 netsight-writer = "netsight_backend.workers.ingest_writer:main"
 netsight-detector = "netsight_backend.workers.detector:main"
+netsight-alerter = "netsight_backend.workers.alerter:main"
 netsight-api = "netsight_backend.api.app:main"
 netsight-seed-demo = "netsight_backend.seed:main"
 

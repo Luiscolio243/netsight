@@ -11,6 +11,9 @@ scrape_configs:
   - job_name: detector
     static_configs:
       - targets: ["detector:9104"]
+  - job_name: alerter
+    static_configs:
+      - targets: ["alerter:9105"]
   - job_name: agent
     static_configs:
       - targets: ["agent:9101"]

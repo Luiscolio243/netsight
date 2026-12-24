@@ -4,19 +4,26 @@ from __future__ import annotations
 
 from collections.abc import AsyncIterator
 from datetime import UTC, datetime, timedelta
+from pathlib import Path
+from zoneinfo import ZoneInfo
 
 import asyncpg
 import pytest
 
-from netsight_backend.alerts.rules import Rule
+from netsight_backend.alerts.notify import DeliveryError
+from netsight_backend.alerts.rules import Channel, Rule, RuleSet
 from netsight_backend.alerts.store import AlertStore, Outcome
+from netsight_backend.alerts.text import Message
 from netsight_backend.detection.describe import Severity
 from netsight_backend.detection.store import DetectorStore, NewAnomaly
 from netsight_backend.ingest.store import IngestStore
-from netsight_common.schemas import AnomalyEvent, MetricBatch, Sample, SyslogEvent
+from netsight_backend.workers.alerter import Alerter
+from netsight_common.bus.base import Delivery
+from netsight_common.schemas import AnomalyEvent, MetricBatch, Sample, SyslogEvent, encode
 from netsight_ml.datasets import SeriesKey
 
 T0 = datetime(2026, 12, 20, 12, tzinfo=UTC)
+RULES_FILE = Path(__file__).resolve().parents[2] / "deploy" / "alerts" / "rules.yaml"
 KEY = SeriesKey("r1", "Gi0/1", "if_in_bps")
 CRITICAL = Rule(name="criticas", channels=("telegram", "email"))
 WARNING = Rule(name="advertencias", channels=("email",))
@@ -217,7 +224,7 @@ async def test_escalation_notifies_the_new_channels(
     assert row["channels"] == ["email", "telegram"]
 
 
-async def test_opened_after_its_anomaly_ended_fires_and_resolves(
+async def test_opened_after_its_anomaly_ended_is_recorded_silently(
     alerts: AlertStore, detector: DetectorStore, connection: asyncpg.Connection
 ) -> None:
     event = await _anomaly(detector, T0)
@@ -225,11 +232,16 @@ async def test_opened_after_its_anomaly_ended_fires_and_resolves(
         event.anomaly_id, ended_at=T0 + timedelta(minutes=1), score=6.0, severity="warning",
         details={},
     )  # fmt: skip
+    # Catching up after downtime: the anomaly is history, nobody is paged about it.
     outcome = await _open(alerts, event, now=T0 + timedelta(minutes=5))
     assert outcome.action == "fired"
-    assert len(outcome.immediate) == 1
-    assert len(outcome.scheduled) == 1
-    assert await connection.fetchval("SELECT status FROM alerts") == "resolved"
+    assert outcome.late
+    assert outcome.immediate == []
+    assert outcome.scheduled == []
+    row = await _one(connection, "SELECT status, channels, resolved_at FROM alerts")
+    assert (row["status"], row["channels"]) == ("resolved", [])
+    assert row["resolved_at"] == T0 + timedelta(minutes=1)
+    assert await connection.fetchval("SELECT count(*) FROM notifications") == 0
     # The "closed" event arriving afterwards finds nothing open.
     late = await alerts.apply_closed(
         event.anomaly_id, ended_at=T0 + timedelta(minutes=1), resolve_hold_s=HOLD,
@@ -332,3 +344,159 @@ async def test_context_has_series_reference_day_and_syslog(
     assert ctx.yesterday.x.size == 3 * 6
     assert ctx.today.t[0] - ctx.yesterday.t[0] == 86_400
     assert [line[2] for line in ctx.syslog] == ["Interface Gi0/1 changed state to down"]
+
+
+# ----------------------------------------------------------------------------- the worker
+class FakeChannel:
+    def __init__(self, channel: Channel, error: DeliveryError | None = None) -> None:
+        self.channel = channel
+        self.error = error
+        self.sent: list[tuple[Message, bytes | None, str]] = []
+
+    async def send(self, message: Message, chart: bytes | None, *, key: str) -> None:
+        if self.error is not None:
+            raise self.error
+        self.sent.append((message, chart, key))
+
+    async def aclose(self) -> None:
+        return None
+
+
+class Clock:
+    def __init__(self, now: datetime) -> None:
+        self.now = now
+
+    def __call__(self) -> datetime:
+        return self.now
+
+
+def _worker(alerts: AlertStore, clock: Clock, **channels: FakeChannel) -> Alerter:
+    return Alerter(
+        alerts,
+        RuleSet.load(RULES_FILE),
+        dict(channels),
+        tz=ZoneInfo("America/Mexico_City"),
+        dashboard_url="http://panel.test",
+        clock=clock,
+    )
+
+
+def _delivery(event: AnomalyEvent, n: int = 1) -> Delivery:
+    return Delivery(f"{n}-0", "anomalies.v1", encode(event), 1, 0)
+
+
+async def _drain(worker: Alerter) -> list[str]:
+    results = []
+    while not worker.queue.empty():
+        results.append(await worker.deliver(worker.queue.get_nowait()))
+    return results
+
+
+async def test_worker_fires_renders_and_records_delivery(
+    alerts: AlertStore, detector: DetectorStore, connection: asyncpg.Connection
+) -> None:
+    clock = Clock(T0)
+    telegram, email = FakeChannel("telegram"), FakeChannel("email")
+    worker = _worker(alerts, clock, telegram=telegram, email=email)
+    event = await _anomaly(detector, T0 - timedelta(minutes=2), "critical")
+    assert await worker.handle([_delivery(event)]) == []
+    assert worker.queue.qsize() == 2
+    assert await _drain(worker) == ["sent", "sent"]
+    message, chart, key = telegram.sent[0]
+    assert message.subject.startswith("[NetSight] 🔴 CRÍTICA · Tráfico de entrada en Gi0/1")
+    assert "http://panel.test/devices/r1" in message.text
+    assert chart is not None
+    assert chart.startswith(b"\x89PNG")
+    assert key.startswith("netsight-notice-")
+    assert len(email.sent) == 1
+    rows = await connection.fetch("SELECT status, notified_at FROM notifications")
+    assert {r["status"] for r in rows} == {"sent"}
+    assert all(r["notified_at"] == T0 for r in rows)
+
+    # The anomaly ends: a text-only "resolved" notice goes out once the hold is over.
+    await detector.close_anomaly(
+        event.anomaly_id, ended_at=T0, score=6.0, severity="critical", details={}
+    )
+    closed = event.model_copy(update={"event": "closed", "ended_at": T0})
+    await worker.handle([_delivery(closed, 2)])
+    assert worker.queue.empty()
+    clock.now = T0 + timedelta(minutes=6)
+    await worker.enqueue(await alerts.claim_due(now=clock.now))
+    assert await _drain(worker) == ["sent", "sent"]
+    resolved, chart, _ = telegram.sent[1]
+    assert resolved.subject.startswith("[NetSight] ✅ Resuelta · ")
+    assert chart is None
+
+
+async def test_worker_retries_then_gives_up(
+    alerts: AlertStore, detector: DetectorStore, connection: asyncpg.Connection
+) -> None:
+    clock = Clock(T0)
+    email = FakeChannel("email", DeliveryError("smtp: down"))
+    worker = _worker(alerts, clock, email=email)
+    worker._max_attempts = 2
+    event = await _anomaly(detector, T0 - timedelta(minutes=2), "warning")
+    await worker.handle([_delivery(event)])
+    assert await _drain(worker) == ["retry"]
+    row = await _one(
+        connection, "SELECT status, attempts, error, next_attempt_at FROM notifications"
+    )
+    assert (row["status"], row["attempts"], row["error"]) == ("pending", 1, "smtp: down")
+    assert T0 + timedelta(seconds=4) <= row["next_attempt_at"] <= T0 + timedelta(seconds=6)
+    clock.now = T0 + timedelta(seconds=10)
+    await worker.enqueue(await alerts.claim_due(now=clock.now))
+    assert await _drain(worker) == ["failed"]
+    assert await connection.fetchval("SELECT status FROM notifications") == "failed"
+
+
+async def test_permanent_errors_are_not_retried(
+    alerts: AlertStore, detector: DetectorStore, connection: asyncpg.Connection
+) -> None:
+    clock = Clock(T0)
+    telegram = FakeChannel("telegram", DeliveryError("telegram 401: Unauthorized", permanent=True))
+    worker = _worker(alerts, clock, telegram=telegram, email=FakeChannel("email"))
+    event = await _anomaly(detector, T0 - timedelta(minutes=2), "critical")
+    await worker.handle([_delivery(event)])
+    assert sorted(await _drain(worker)) == ["failed", "sent"]
+    rows = await connection.fetch(
+        "SELECT channel, status, attempts FROM notifications ORDER BY channel"
+    )
+    assert [(r["channel"], r["status"], r["attempts"]) for r in rows] == [
+        ("email", "sent", 1),
+        ("telegram", "failed", 1),
+    ]
+
+
+async def test_unconfigured_channels_and_silenced_kinds(
+    alerts: AlertStore, detector: DetectorStore, connection: asyncpg.Connection
+) -> None:
+    clock = Clock(T0)
+    worker = _worker(alerts, clock, email=FakeChannel("email"))  # no Telegram configured
+    event = await _anomaly(detector, T0 - timedelta(minutes=2), "critical")
+    await worker.handle([_delivery(event)])
+    assert await connection.fetchval("SELECT channels FROM alerts") == ["email"]
+    assert await connection.fetchval("SELECT array_agg(channel) FROM notifications") == ["email"]
+    # Lower RTT than usual is good news: no alert at all.
+    better = event.model_copy(
+        update={"anomaly_id": event.anomaly_id + 1000, "metric": "probe_rtt_ms",
+                "kind": "below_normal", "interface": None}
+    )  # fmt: skip
+    outcome = await worker.apply(better)
+    assert outcome.action == "no_alert"
+    assert await connection.fetchval("SELECT count(*) FROM alerts") == 1
+
+
+async def test_invalid_events_are_dead_lettered(alerts: AlertStore) -> None:
+    worker = _worker(alerts, Clock(T0))
+    bad = Delivery("1-0", "anomalies.v1", b'{"event": "opened"}', 1, 0)
+    rejected = await worker.handle([bad])
+    assert len(rejected) == 1
+    assert rejected[0].reason.startswith("invalid AnomalyEvent")
+
+
+def test_retry_delay_backs_off_and_honours_retry_after(alerts: AlertStore) -> None:
+    worker = _worker(alerts, Clock(T0))
+    assert 4.0 <= worker.retry_delay(1) <= 6.0
+    assert 16.0 <= worker.retry_delay(3) <= 24.0
+    assert worker.retry_delay(30) <= 600 * 1.2
+    assert worker.retry_delay(1, retry_after_s=42.0) == 42.0

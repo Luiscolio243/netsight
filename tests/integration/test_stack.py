@@ -315,10 +315,9 @@ async def test_link_down_pages_telegram_and_email(
         others = await db.fetch(
             """
             SELECT dedup_key FROM alerts
-            WHERE dedup_key LIKE $1 AND dedup_key <> $2 AND fired_at >= to_timestamp($3)
+            WHERE dedup_key = ANY($1::text[]) AND fired_at >= to_timestamp($2)
             """,
-            f"{device['name']}|{interface}|%",
-            key,
+            [f"{device['name']}|{interface}|{metric}" for metric in ("if_in_bps", "if_out_bps")],
             fault["start"],
         )
         grouped = await db.fetchval(

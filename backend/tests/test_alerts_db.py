@@ -319,6 +319,37 @@ async def test_grouping_needs_the_same_interface_and_a_recent_link_alert(
     assert await connection.fetchval("SELECT count(*) FROM alerts") == 4
 
 
+@pytest.mark.parametrize("metric", ["if_in_errors_ps", "if_out_discards_ps"])
+async def test_errors_on_a_down_link_still_alert(
+    alerts: AlertStore, detector: DetectorStore, connection: asyncpg.Connection, metric: str
+) -> None:
+    """Errors do not follow from a link being down: a burst can be a bad cable or optic."""
+    link = await _anomaly(detector, T0, "critical", key=LINK, kind="link_down")
+    fired = await _open(alerts, link, CRITICAL, now=T0)
+    key = SeriesKey("r1", "Gi0/1", metric)
+    while_down = await _open(alerts, await _anomaly(detector, T0, key=key), now=T0)
+    assert while_down.action == "fired"
+    assert while_down.alert_id != fired.alert_id
+    assert len(while_down.immediate) == 1
+    assert (
+        await connection.fetchval("SELECT occurrences FROM alerts WHERE id = $1", fired.alert_id)
+        == 1
+    )
+
+
+async def test_errors_as_the_link_returns_still_alert(
+    alerts: AlertStore, detector: DetectorStore
+) -> None:
+    link = await _anomaly(detector, T0, "critical", key=LINK, kind="link_down")
+    await _open(alerts, link, CRITICAL, now=T0)
+    await _close(alerts, detector, link, T0 + timedelta(minutes=2))
+    back = T0 + timedelta(minutes=3)  # within the hold, when traffic is still grouped
+    errors = await _anomaly(detector, back, key=SeriesKey("r1", "Gi0/1", "if_in_errors_ps"))
+    outcome = await _open(alerts, errors, now=back)
+    assert outcome.action == "fired"
+    assert len(outcome.immediate) == 1
+
+
 async def test_sweep_closes_anomalies_whose_closed_event_never_came(
     alerts: AlertStore, detector: DetectorStore, connection: asyncpg.Connection
 ) -> None:

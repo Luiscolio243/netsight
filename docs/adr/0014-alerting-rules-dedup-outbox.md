@@ -33,18 +33,21 @@ muestra entra al pipeline hasta que el canal acepta el aviso). Hay cuatro restri
 - **Una alerta por serie.** La llave de deduplicación es `dispositivo|interfaz|métrica`;
   un índice único parcial garantiza a lo más una alerta activa por llave. Otra anomalía en
   la misma serie mientras la alerta sigue activa se agrupa en ella (`occurrences`).
-- **Los síntomas de un enlace caído van con el enlace** (decisión del dueño,
-  2026-12-24). Cuando un enlace cae, el tráfico de esa interfaz cae a cero en el mismo
-  sondeo y el detector abre también anomalías de tráfico: sin agruparlas, cada caída
+- **El tráfico de un enlace caído va con el enlace** (decisión del dueño, 2026-12-24).
+  Cuando un enlace cae, el tráfico de esa interfaz cae a cero y el detector abre también
+  anomalías de tráfico, en el mismo sondeo o en el siguiente: sin agruparlas, cada caída
   mandaba una alerta crítica y una o dos advertencias más por correo. Si la interfaz tiene
   activa la alerta de su enlace (o se resolvió hace menos de 5 minutos, la espera antes
-  del "resuelta"), cualquier otra anomalía de esa interfaz se agrega a esa alerta sin
-  aviso. No la mantiene abierta: la alerta se resuelve cuando vuelve el enlace, aunque el
-  tráfico tarde más en normalizarse. Para que el enlace llegue primero, el detector
-  publica dentro de cada sondeo las transiciones del estado del enlace antes que las
-  demás. Una caída de tráfico con el enlace arriba (por ejemplo, una falla aguas arriba)
-  se sigue avisando como siempre; por eso no se resolvió apagando en las reglas los avisos
-  de tráfico bajo.
+  del "resuelta"), una anomalía de tráfico (`bps` o utilización, entrada o salida) de esa
+  interfaz se agrega a esa alerta sin aviso. No la mantiene abierta: la alerta se resuelve
+  cuando vuelve el enlace, aunque el tráfico tarde más en normalizarse. Para que el enlace
+  llegue primero, el detector publica dentro de cada sondeo las transiciones del estado
+  del enlace antes que las demás. Una caída de tráfico con el enlace arriba (por ejemplo,
+  una falla aguas arriba) se sigue avisando como siempre; por eso no se resolvió apagando
+  en las reglas los avisos de tráfico bajo. **Los errores y descartes no se agrupan:** no son consecuencia de que
+  el enlace esté caído, y un pico cuando vuelve puede ser un cable u óptica dañados. La
+  primera versión agrupaba cualquier métrica de la interfaz y en el benchmark dejó sin
+  aviso dos picos de errores (3.1 y 3.7 por segundo, contra 0.13 y 0.40 esperados).
 - **Cooldown.** Si la serie vuelve a fallar dentro de los 15 minutos después de
   resolverse, se reabre la misma alerta en vez de crear otra. La reapertura es
   silenciosa, salvo que el operador ya hubiera recibido el "resuelta": entonces recibe un
@@ -101,6 +104,8 @@ muestra entra al pipeline hasta que el canal acepta el aviso). Hay cuatro restri
   estado de deduplicación y cooldown tiene que sobrevivir a un reinicio y ser visible.
   Cada transición cuesta unas escrituras de milisegundos. Con la base caída, el lote del
   bus no se confirma y se reintenta; las alertas se retrasan, no se pierden.
-- Solo se agrupan los síntomas de un enlace caído. Una caída de un equipo completo todavía
+- Si el tráfico se detecta un sondeo antes que el enlace, su alerta sale aparte. No pasó
+  en ninguno de los 84 casos revisados en el stack local, pero el diseño no lo impide.
+- Solo se agrupa el tráfico de un enlace caído. Una caída de un equipo completo todavía
   genera varias alertas (SNMP, sondas, interfaces). Agrupar por causa raíz en general,
   silenciar alertas o definir ventanas de mantenimiento quedan fuera del MVP.

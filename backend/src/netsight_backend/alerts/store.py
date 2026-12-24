@@ -26,6 +26,11 @@ Action = Literal[
 ]
 NoticeKind = Literal["fired", "escalated", "reopened", "resolved"]
 SEVERITY_RANK = {"info": 0, "warning": 1, "critical": 2}
+TRAFFIC_METRICS = frozenset(
+    {Metric.IF_IN_BPS, Metric.IF_OUT_BPS, Metric.IF_IN_UTIL_PCT, Metric.IF_OUT_UTIL_PCT}
+)
+"""What a link going down takes with it. Errors and discards are left out on purpose: they
+do not follow from the link being down, and a burst as it returns can be a bad cable."""
 
 _SEEN = "SELECT alert_id FROM alert_anomalies WHERE anomaly_id = $1"
 _ANOMALY = "SELECT device_id, interface_id, ended_at FROM anomalies WHERE id = $1"
@@ -277,7 +282,7 @@ class AlertStore:
         now: datetime,
     ) -> Outcome:
         """Fire a new alert for the anomaly's series, or fold the anomaly into the alert that
-        is firing (or resolved less than ``cooldown_s`` ago) for it. An anomaly on an
+        is firing (or resolved less than ``cooldown_s`` ago) for it. A traffic anomaly on an
         interface whose link alert is firing (or resolved less than ``resolve_hold_s``
         ago) is grouped under that alert instead, without a notice."""
         async with self._pool.acquire() as connection, connection.transaction():
@@ -319,9 +324,9 @@ class AlertStore:
 
     @staticmethod
     async def _link_alert(connection: Any, event: AnomalyEvent, since: datetime) -> int | None:
-        """The alert of the event's interface link, if it is firing or resolved after
-        ``since``; ``None`` for the link itself and for device-level metrics."""
-        if event.interface is None or event.metric == Metric.IF_OPER_UP:
+        """For a traffic anomaly, the alert of its interface's link, if that is firing or
+        resolved after ``since``; ``None`` for any other metric."""
+        if event.interface is None or event.metric not in TRAFFIC_METRICS:
             return None
         key = dedup_key(event.device, event.interface, Metric.IF_OPER_UP)
         row = await connection.fetchrow(_FIND, key, since)

@@ -77,8 +77,10 @@ flowchart LR
 
 Propiedad clave: **el camino de detección no espera al camino de almacenamiento.** El
 writer y el detector son grupos de consumidores independientes sobre el mismo stream,
-así que una escritura lenta en la base nunca retrasa una alerta, y el presupuesto de
-latencia de alerta (< 5 s en p95) solo cubre bus → detector → alerter → notificador.
+así que un writer atrasado nunca retrasa una alerta, y el presupuesto de latencia de
+alerta (< 5 s en p95) solo cubre bus → detector → alerter → notificador. El alerter sí
+escribe unas cuantas filas por alerta (su estado y sus avisos, ADR-0014): con la base
+caída los avisos se retrasan, pero no se pierden.
 
 ## 3. Componentes
 
@@ -88,11 +90,11 @@ latencia de alerta (< 5 s en p95) solo cubre bus → detector → alerter → no
 | `netsight-simulator` | `collectors/` | Docker (solo desarrollo y demo) | Dispositivos virtuales con patrón de tráfico diario, ruido y fallas inyectables. Habla protocolos reales (ver §6). Escribe un registro de fallas (verdad de campo) que se usa para medir el retraso de detección. |
 | `ingest-writer` | `backend/` | Docker | Consume `metrics.v1` / `inventory.v1` / `syslog.v1` y escribe en TimescaleDB con `INSERT ... SELECT unnest(...) ON CONFLICT DO NOTHING` por conjuntos (asyncpg). Idempotente por `(series_id, ts)`. |
 | `detector` | `backend/` (usa `ml/`) | Docker (nunca en la Pi) | Mantiene un búfer circular por serie, calcula las **mismas** features que el entrenamiento fuera de línea (importadas de `netsight_ml`), puntúa, aplica histéresis para abrir, actualizar y cerrar anomalías y publica en `anomalies.v1`. Mide la latencia de inferencia. |
-| `alerter` (Fase 4) | `backend/` | Docker | Motor de reglas (alcance, severidad, duración mínima), llave de deduplicación + cooldown, genera una gráfica PNG, agrega líneas de syslog cercanas como contexto y envía por Telegram / SMTP. Mide la latencia de alerta. |
+| `alerter` | `backend/` | Docker | Consume `anomalies.v1`. Reglas en YAML (severidad, tipo, métrica, dispositivo → canales), una alerta por serie con cooldown y espera antes del "resuelta", avisos guardados en la base y entregados con reintentos (ADR-0014). Mensaje en español con gráfica PNG y líneas de syslog cercanas, por Telegram (`sendPhoto`) y SMTP. Mide la latencia de alerta. |
 | `api` | `backend/` | Docker | FastAPI: autenticación JWT, REST (paginación y filtros), feed en vivo por WebSocket (lee los streams sin grupo de consumidores para que cada réplica de la API vea todos los mensajes). |
 | `frontend` | `frontend/` | nginx (estático) | React + TS + Vite, TanStack Query, ECharts. Login, vista general de dispositivos, detalle con gráficas y línea de tiempo de anomalías. |
 | Observabilidad | `deploy/` | Docker | Prometheus raspa todos los servicios; dashboards de Grafana aprovisionados para throughput del pipeline, retraso de los consumidores y latencias de escritura, inferencia y alerta. Logs en JSON (structlog). |
-| Receptor de correo (Fase 4) | `deploy/` | Docker (solo local) | Mailpit como servidor SMTP local, con una interfaz web para mostrar los correos en el demo. |
+| Receptor de correo | `deploy/` | Docker (solo local) | Mailpit como servidor SMTP local, con una interfaz web para mostrar los correos en el demo. El simulador, a su vez, imita la API de bots de Telegram en `/telegram`. |
 
 `backend/` distribuye **una sola imagen** con varios puntos de entrada (`api`,
 `ingest-writer`, `detector`, `alerter`) para mantener simples las construcciones y los
@@ -187,9 +189,12 @@ class MessageBus(Protocol):
 - Tablas relacionales: `devices`, `interfaces`, `series` (Fase 1); `users` (hashes
   argon2id, roles `admin` / `viewer`, `token_version` para revocar), `anomalies` (una fila
   por evento: dispositivo, interfaz, métrica, tipo, severidad, puntaje, inicio/fin,
-  `source` = `detector` o `ground_truth`, único `(source, external_id)`) y `alerts`
-  (esquema de la Fase 2, se llena a partir de la Fase 4); `alert_rules` y
-  `notifications` llegan con la Fase 4.
+  `source` = `detector` o `ground_truth`, único `(source, external_id)`); `alerts` (una
+  fila por alerta, con su llave de deduplicación, regla, canales y número de anomalías
+  agrupadas; a lo más una activa por llave), `alert_anomalies` (qué anomalías agrupa cada
+  alerta) y `notifications` (cada aviso por canal: tipo, estado, intentos, error y las
+  marcas de tiempo para la latencia). Las reglas viven en `deploy/alerts/rules.yaml`, no
+  en la base (ADR-0014).
 - Un rol `NOLOGIN` `netsight_reader` tiene `SELECT` sobre las tablas de datos pero no
   sobre `users`; `netsight-migrate` crea dentro de él un rol con login para Grafana
   (dashboards de solo lectura).
@@ -277,8 +282,7 @@ Protocolo completo, configuración y resultados: [`docs/evaluation.md`](evaluati
 
 - **Local:** un `compose.yaml` en la raíz que incluye `deploy/compose.yaml`, así que
   `docker compose up` desde la raíz del repo levanta todo (simulador, agente, Redis,
-  TimescaleDB, workers, API, frontend, Prometheus, Grafana; Mailpit llega con la
-  Fase 4).
+  TimescaleDB, workers, API, frontend, Prometheus, Grafana y Mailpit).
 - **Borde:** solo la imagen del agente en una Raspberry Pi (arm64), apuntando a un bus
   remoto.
 - **AWS (Fase 5, extensión):** variante económica (una EC2 t4g con compose) y variante
@@ -334,6 +338,7 @@ backend y ml vive ahí.
 | [0011](adr/0011-defer-parquet-archival.md) | El archivo en S3/Parquet se pospone a la Fase 5 | aceptado |
 | [0012](adr/0012-jwt-access-and-refresh-tokens.md) | Tokens de acceso JWT de vida corta en memoria, token de refresco en una cookie HttpOnly | aceptado |
 | [0013](adr/0013-online-detector.md) | Detector en línea: modelo entrenado al construir la imagen, estado por serie, líneas base diarias | aceptado |
+| [0014](adr/0014-alerting-rules-dedup-outbox.md) | Alertas: reglas en YAML, una alerta por serie con cooldown, avisos en la base (outbox) | aceptado |
 
 Herramientas por defecto: Python 3.12 (`requires-python = ">=3.12,<3.13"`), uv, ruff
 (lint y formato), mypy `--strict` (tipado de pydantic y SQLAlchemy 2), pytest +

@@ -19,5 +19,6 @@ como tal.
 | [0011](0011-defer-parquet-archival.md) | El archivo en S3/Parquet se pospone a la Fase 5 | Aceptado |
 | [0012](0012-jwt-access-and-refresh-tokens.md) | Token de acceso JWT en memoria y token de refresco en una cookie HttpOnly | Aceptado |
 | [0013](0013-online-detector.md) | Detector en línea: modelo entrenado al construir la imagen, estado por serie, líneas base diarias | Aceptado |
+| [0014](0014-alerting-rules-dedup-outbox.md) | Alertas: reglas en YAML, una alerta por serie con cooldown, avisos en la base (outbox) | Aceptado |
 
 Los nombres de archivo se quedan en inglés, como el código, para no romper los enlaces.

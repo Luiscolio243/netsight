@@ -3,6 +3,7 @@ from __future__ import annotations
 import asyncio
 import json
 import random
+import statistics
 from collections.abc import AsyncIterator
 from pathlib import Path
 
@@ -16,9 +17,11 @@ from netsight_collectors.simulator.cli import agent_config, backfill, backfill_o
 from netsight_collectors.simulator.config import SimSettings
 from netsight_collectors.simulator.faults import DAY_S, FaultManager, UnknownDeviceError
 from netsight_collectors.simulator.runtime import Simulator, fleet_for
+from netsight_collectors.simulator.samples import AgentMeasurement
 from netsight_common.bus import InMemoryBus
+from netsight_common.metrics import Metric
 from netsight_common.schemas import DeviceInventory, MetricBatch, SyslogBatch, Topic, decode
-from netsight_common.synth import FaultKind, FaultParams, make_fleet
+from netsight_common.synth import DeviceModel, FaultKind, FaultParams, make_fleet
 
 T0 = 1_766_000_000.0  # a fixed instant, so tests do not depend on the wall clock
 
@@ -229,3 +232,26 @@ async def test_agent_polls_the_live_simulator(tmp_path: Path, free_udp_port: int
     down = device.spec.interfaces[0].name
     last = [b for b in snmp if b.device == device.spec.name][-1]
     assert {(s.metric, s.interface): s.value for s in last.samples}[("if_oper_up", down)] == 0.0
+
+
+def test_agent_measurement_adds_the_agents_noise() -> None:
+    spec = make_fleet(1, seed=3)[0]
+    model = DeviceModel(spec, seed=3)
+    measurement = AgentMeasurement(spec, seed=3)
+    first = {(s.metric, s.interface): s.value for s in measurement.samples(T0, model.state_at(T0))}
+    assert not any(m == Metric.IF_IN_ERRORS_PS for m, _ in first)  # no counter yet
+    losses, rtts = [], []
+    for k in range(1, 200):
+        t = T0 + 60.0 * k
+        measured = measurement.samples(t, model.state_at(t))
+        values = {(s.metric, s.interface): s.value for s in measured}
+        losses.append(values[(Metric.PROBE_LOSS_PCT, None)])
+        rtts.append(values.get((Metric.PROBE_RTT_MS, None)))
+        assert (2 * values[(Metric.CPU_PCT, None)]) % 1 == 0  # mean of two whole loads
+        errors = [v for (m, _), v in values.items() if m == Metric.IF_IN_ERRORS_PS]
+        assert errors
+        assert all(abs(e * 60 - round(e * 60)) < 1e-9 for e in errors)
+    assert set(losses) <= {0.0, 20.0, 40.0, 60.0, 80.0, 100.0}
+    exact = model.state_at(T0 + 60.0).rtt_ms
+    assert len({round(r, 6) for r in rtts if r is not None}) > 100  # echoes add noise
+    assert abs(statistics.fmean(r for r in rtts if r is not None) - exact) < 0.5 * exact

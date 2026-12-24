@@ -24,7 +24,7 @@ import yaml
 
 from netsight_collectors.simulator.config import SimSettings
 from netsight_collectors.simulator.runtime import Simulator, fault_manager_for, fleet_for
-from netsight_collectors.simulator.samples import state_to_samples
+from netsight_collectors.simulator.samples import AgentMeasurement, state_to_samples
 from netsight_common.bus import MessageBus, create_bus
 from netsight_common.logs import configure_logging
 from netsight_common.observability import start_metrics_server
@@ -78,10 +78,12 @@ async def backfill(
     """Publish one batch per device every ``step_s`` over the last ``days``.
 
     Faults come from the same day-based schedule as the live simulator, so the ground
-    truth is consistent across backfill, restarts and live data.
+    truth is consistent across backfill, restarts and live data. Values carry the agent's
+    measurement noise (``AgentMeasurement``), like live data.
     """
     fleet = fleet_for(settings)
     models = [DeviceModel(spec, seed=settings.seed) for spec in fleet]
+    measurements = [AgentMeasurement(spec, seed=settings.seed) for spec in fleet]
     faults = fault_manager_for(settings, fleet)
     end = end if end is not None else time.time()
     start = math.floor((end - days * 86_400.0) / step_s) * step_s
@@ -94,14 +96,14 @@ async def backfill(
     while t < end:
         active = [f for f in window if f.active(t)]
         ts = from_epoch(t)
-        for model in models:
+        for model, measurement in zip(models, measurements, strict=True):
             state = model.state_at(t, active)
             batch = MetricBatch(
                 device=model.spec.name,
                 ts=ts,
                 source="sim",
                 agent="simulator-backfill",
-                samples=tuple(state_to_samples(model.spec, state)),
+                samples=tuple(measurement.samples(t, state)),
             )
             pending.append(encode(batch))
         if len(pending) >= chunk:

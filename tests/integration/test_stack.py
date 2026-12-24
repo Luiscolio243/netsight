@@ -25,6 +25,9 @@ SIMULATOR_URL = os.environ.get("NETSIGHT_IT_SIMULATOR_URL", "http://127.0.0.1:80
 PROMETHEUS_URL = os.environ.get("NETSIGHT_IT_PROMETHEUS_URL", "http://127.0.0.1:9090")
 WRITER_METRICS_URL = os.environ.get("NETSIGHT_IT_WRITER_URL", "http://127.0.0.1:9103/metrics")
 DETECTOR_METRICS_URL = os.environ.get("NETSIGHT_IT_DETECTOR_URL", "http://127.0.0.1:9104/metrics")
+MAILPIT_URL = os.environ.get("NETSIGHT_IT_MAILPIT_URL", "http://127.0.0.1:8025")
+ALERT_LATENCY_BUDGET_S = 5.0
+"""Success criterion: sample entering the pipeline to the notice being sent."""
 
 
 @pytest.fixture
@@ -165,6 +168,7 @@ async def test_pipeline_metrics_are_scraped() -> None:
         "prometheus": "up",
         "api": "up",
         "detector": "up",
+        "alerter": "up",
     }
     dead = [
         line
@@ -249,3 +253,80 @@ async def test_detector_flags_an_injected_link_down(
     # Two of three 15 s polls must be flagged: about 30 s plus the pipeline.
     assert delay < 60
     assert row["summary"]
+
+
+async def test_link_down_pages_telegram_and_email(
+    db: asyncpg.Connection, simulator: httpx.AsyncClient
+) -> None:
+    """The whole chain: fault, SNMP poll, ingestion, detector, alerter, both channels."""
+    await detector_warm()
+    # An interface that alerted in the last minutes would reopen its alert silently (the
+    # cooldown), so pick one that did not; the last two devices belong to other tests.
+    recent = {
+        r["dedup_key"]
+        for r in await db.fetch(
+            "SELECT dedup_key FROM alerts "
+            "WHERE status = 'firing' OR resolved_at > now() - interval '20 minutes'"
+        )
+    }
+    candidates = [
+        (d, i["name"])
+        for d in (await simulator.get("/devices")).json()[:-2]
+        for i in d["interfaces"]
+        if i["oper_up"] and f"{d['name']}|{i['name']}|if_oper_up" not in recent
+    ]
+    assert candidates, "every interface alerted recently; wait for the cooldown"
+    device, interface = candidates[0]
+    response = await simulator.post(
+        "/faults",
+        json={
+            "device": device["name"],
+            "kind": "link_down",
+            "interface": interface,
+            "duration_s": 180,
+        },
+    )
+    assert response.status_code == 201, response.text
+    fault = response.json()
+    key = f"{device['name']}|{interface}|if_oper_up"
+
+    async def delivered() -> list[asyncpg.Record] | None:
+        rows: list[asyncpg.Record] = await db.fetch(
+            """
+            SELECT n.channel, n.status, n.error,
+                   extract(epoch FROM n.notified_at - n.sample_ingested_at) AS latency_s
+            FROM alerts a JOIN notifications n ON n.alert_id = a.id
+            WHERE a.dedup_key = $1 AND a.fired_at >= to_timestamp($2) AND n.kind = 'fired'
+            ORDER BY n.channel
+            """,
+            key,
+            fault["start"],
+        )
+        failed = [r for r in rows if r["status"] == "failed"]
+        assert not failed, f"notices failed: {[dict(r) for r in failed]}"
+        sent = [r for r in rows if r["status"] == "sent"]
+        return rows if rows and len(sent) == len(rows) else None
+
+    try:
+        rows, waited = await eventually(delivered, timeout_s=150, every_s=1.0)
+    finally:
+        await simulator.delete(f"/faults/{fault['id']}")
+    latency = {r["channel"]: float(r["latency_s"]) for r in rows}
+    print(f"\nlink_down paged after {waited:.1f}s; alert latency per channel: {latency}")
+    assert set(latency) == {"email", "telegram"}
+    assert max(latency.values()) < ALERT_LATENCY_BUDGET_S
+
+    title = f"Enlace {interface} caído"
+    messages = (await simulator.get("/telegram/messages")).json()
+    photo = next((m for m in messages if title in m["text"] and device["name"] in m["text"]), None)
+    assert photo is not None, "no Telegram message for the alert"
+    assert photo["photo_bytes"] > 1000
+    assert photo["parse_mode"] == "HTML"
+
+    async with httpx.AsyncClient(base_url=MAILPIT_URL, timeout=10) as mailpit:
+        found = (await mailpit.get("/api/v1/search", params={"query": f'subject:"{title}"'})).json()
+        mails = [m for m in found["messages"] if device["name"] in m["Subject"]]
+        assert mails, "no email for the alert"
+        mail = (await mailpit.get(f"/api/v1/message/{mails[0]['ID']}")).json()
+    assert "Desde:" in mail["Text"]
+    assert any(part["ContentType"] == "image/png" for part in mail["Inline"])

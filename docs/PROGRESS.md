@@ -8,6 +8,8 @@
 - **Fase:** 4 — Alertas — **terminada** (2026-12-24), rama `feat/phase-4-alerts`,
   fusionada a `main`.
   Latencia de alerta p95 0.24 s (meta < 5 s).
+- **Corrección posterior:** tasas falsas tras suspender el equipo y línea base robusta
+  (ADR-0015), rama `fix/tasas-tras-suspension`.
 - **Siguiente:** Fase 6 — Documentación (README final, guion del demo de 3 minutos), la
   última del MVP. Las extensiones (Fases 3b y 5) esperan a que el MVP esté cerrado y a la
   confirmación del dueño.
@@ -60,7 +62,8 @@ Todas aceptadas y registradas en [`docs/adr/`](adr/README.md):
   imagen, estado por serie, líneas base diarias (2026-12-23; precisa el ADR-0008; el
   ADR-0003 recibió sus parámetros exactos) · ADR-0014 alertas: reglas en YAML, una
   alerta por serie con cooldown y espera antes del "resuelta", avisos en la base
-  (2026-12-24).
+  (2026-12-24) · ADR-0015 tasas con el reloj del equipo y línea base con media recortada
+  (2026-12-24; precisa los ADR-0005 y ADR-0013).
 - La raíz del repo es esta carpeta (`Monitoreo/`). Repositorio en GitHub (dueño,
   2026-12-23): <https://github.com/Luiscolio243/netsight>, **público**, licencia MIT. Los
   commits usan la dirección noreply de GitHub (`git config user.email` local); el
@@ -87,9 +90,9 @@ Pendiente del dueño:
 
 | Métrica | Meta | Valor | Dónde se midió |
 |---|---|---|---|
-| F1 por evento, set sintético de prueba (Isolation Forest) | ≥ 0.85 | **0.870** (P 0.770, R 1.000) en Windows; 0.898 en Linux, el modelo desplegado. z-score móvil 0.955 y STL 0.833 en ambos ([detalle](evaluation.md)) | Fase 3, `make evaluate`, test puntuado una vez |
-| F1 por evento, NAB | reportar con honestidad | z-score 0.333 · Isolation Forest 0.232 (Linux 0.255) · STL 0.038 · bosque por serie 0.128; 99 de 116 ventanas puntuadas | Fase 3 |
-| Retraso de detección, test sintético (mediana / p95) | reportar | Isolation Forest 27 s / 89 min (8 de 22 degradaciones marcadas solo después de terminar); z-score 26 s / 2.1 min | Fase 3 |
+| F1 por evento, set sintético de prueba (Isolation Forest) | ≥ 0.85 | **0.888** (P 0.799, R 1.000) en Windows; 0.876 en Linux, el modelo desplegado. z-score móvil 0.955 y STL 0.813 en ambos ([detalle](evaluation.md)) | `make evaluate` con la línea base del ADR-0015 (2026-12-24), segunda vez que se puntúa el test; en la Fase 3: 0.870 / 0.898 / 0.955 / 0.833 |
+| F1 por evento, NAB | reportar con honestidad | z-score 0.333 · Isolation Forest 0.189 (Linux 0.172) · STL 0.171 · bosque por serie 0.127; 99 de 116 ventanas puntuadas | ADR-0015; en la Fase 3: 0.333 · 0.232 (0.255) · 0.038 · 0.128 |
+| Retraso de detección, test sintético (mediana / p95) | reportar | Isolation Forest 28 s / 73 min (3 de 22 degradaciones marcadas solo después de terminar); z-score 26 s / 2.1 min | ADR-0015; en la Fase 3 el bosque dio 27 s / 89 min (8 de 22) |
 | Caída de enlace inyectada → anomalía abierta (stack en vivo) | reportar | 16.6–17.1 s | Fase 3, prueba de integración (local y CI) |
 | Latencia de inferencia, un sondeo de un dispositivo (22 series, 1 núcleo) | reportar | p50 7.5–8.0 ms · p95 10.4–13.7 ms fuera de línea (varía con la carga del equipo); en vivo p50 7.6 ms · p95 9.9 ms | Fase 3, `make evaluate` y stack en vivo |
 | Detección en vivo, 1 h del stack de compose (Isolation Forest) | reportar | 5/5 fallas, 1 evento de falsa alarma (0.10 por dispositivo-hora), retraso mediano 25 s; entrada al bus → anomalía guardada y publicada ≤ 50 ms | Fase 3, `make live-detection` |
@@ -403,16 +406,8 @@ Qué falta o queda fuera:
 - Agrupar por causa raíz en general (una caída de equipo completo todavía da varias
   alertas: SNMP, sondas, interfaces), silencios y ventanas de mantenimiento, y editar
   reglas desde el panel: fuera del MVP.
-- **Suspender el equipo deja tasas falsas que inflan la línea base y callan fallas
-  reales** (viene de las Fases 1 y 3, sin corregir). El agente divide el aumento de cada
-  contador entre un reloj monotónico que no avanza mientras la máquina está suspendida.
-  Al despertar el 2026-12-24 a las 02:22 UTC, tras 3.7 días, repartió el aumento de 3.7
-  días en unos 14 s: 44 tasas de errores falsas, de hasta 201,465 por segundo. El tráfico
-  también se infla: 110 tasas de más de 100 Gbps entre ese despertar y el del 2026-12-20.
-  La media de cada intervalo de 15 minutos no es robusta: un solo dato así subió lo
-  "esperado" a 102 errores/s, un pico real de 3 quedó como `below_normal` y la regla
-  `sin-avisos-por-mejoras` lo calló. Falta usar el uptime del equipo como intervalo (o
-  descartar la lectura si los relojes no coinciden) y hacer robusta la línea base.
+- Suspender el equipo dejaba tasas falsas que inflaban la línea base y callaban fallas
+  reales: corregido el mismo día (ver la entrada siguiente y el ADR-0015).
 - Pruebas intermitentes que vienen de fases anteriores: la de migraciones
   (`test_migration_downgrade_and_upgrade_again`) falló una vez en cuatro corridas con
   `tuple concurrently deleted` al borrar `samples_5m`, un choque con los jobs en segundo
@@ -434,3 +429,55 @@ Números:
   (sondeo de 15 s y confirmación en dos de tres sondeos: p50 23.5 s).
 - Pruebas: 352 de Python (backend 96 %, ml 97 %, total 94 %), 88 del frontend (97.7 % de
   sentencias) y 11 de integración con compose.
+
+### 2026-12-24 — Tasas falsas tras suspender y línea base robusta
+
+Rama `fix/tasas-tras-suspension`, sobre `feat/phase-4-alerts`. Corrige el pendiente de la
+Fase 4; razones y alternativas en el ADR-0015.
+
+Qué se hizo:
+
+- **Agente:** el intervalo de cada tasa sale de `sysUpTime`, leído justo después de los
+  contadores. Si el tiempo del equipo y el del agente difieren más de 5 s, el sondeo no
+  emite tasas y los contadores empiezan de cero (dos sondeos sin tasas). Métrica nueva:
+  `netsight_agent_snmp_rate_resets_total{reason}`.
+- **Línea base:** cada intervalo de 15 minutos es una media recortada al 10 % por lado, y
+  al menos una muestra por lado si hay tres o más.
+- **Pruebas** que fallan con el código anterior y pasan con el nuevo: despertar tras 3.7
+  días (también contra el simulador por SNMP real), suspensión a mitad de un sondeo, siesta
+  corta, reinicio escondido tras una caída, uno y dos datos imposibles en la línea base, y
+  un pico real de 3 errores/s que vuelve a salir como `above_normal`.
+
+Diagnóstico confirmado en la base local (solo lectura):
+
+- En los dos despertares, `sysUpTime` avanzó lo mismo que el reloj de pared en el mismo
+  sondeo en que saltaron los contadores.
+- Con la historia guardada, lo esperado de errores en `edge-rtr-06` pasa de 4,680/s con el
+  código anterior a 10.9/s con el nuevo, y el de tráfico más alto de 1.08 Tbps a 5.5 Gbps.
+  **No se borró ni se corrigió ningún dato**, y no hace falta para recuperar la línea base.
+
+Números (`make evaluate`, antes → después; detalle en `docs/evaluation.md`):
+
+| F1 | Prueba, Windows | Prueba, Linux | NAB, Windows | NAB, Linux |
+|---|---:|---:|---:|---:|
+| z-score móvil (por defecto) | 0.955 → 0.955 | 0.955 → 0.955 | 0.333 → 0.333 | 0.333 → 0.333 |
+| Residuo STL | 0.833 → 0.813 | 0.833 → 0.813 | 0.038 → 0.171 | 0.038 → 0.171 |
+| Isolation Forest | 0.870 → 0.888 | 0.898 → 0.876 | 0.232 → 0.189 | 0.255 → 0.172 |
+
+- STL empeora en el set de prueba y el bosque empeora en NAB. El dueño decidió conservar el
+  recorte con estos números (2026-12-30): el modelo por defecto no cambia.
+- El 10 % se fijó y se versionó antes de volver a puntuar el set de prueba. Es la segunda
+  vez que ese set se usa.
+- Pruebas: 372 de Python (backend 96 %, ml 97 %), ruff y mypy limpios. Las de base de datos
+  se corrieron en contenedores desechables, no en el stack local.
+
+Qué falta o queda fuera:
+
+- El stack local sigue con las imágenes anteriores: hay que reconstruirlo (`make up`) para
+  que tome el arreglo. No se probó con una suspensión real de la máquina.
+- **La ventana del z-score móvil no es robusta:** un dato absurdo infla su media y su
+  desviación, y deja esa serie casi sin detección durante una hora. El agente ya no genera
+  esos datos, pero otra causa podría. Corregirlo cambia el modelo por defecto y obliga a
+  recalibrarlo.
+- Las tasas falsas del 2026-12-20 y del 2026-12-24 siguen guardadas y se ven en las
+  gráficas de esos días.

@@ -86,7 +86,7 @@ caída los avisos se retrasan, pero no se pierden.
 
 | Componente | Ubicación | Corre en | Responsabilidad |
 |---|---|---|---|
-| `netsight-agent` | `collectors/` | Docker, Raspberry Pi (arm64) | Un proceso asyncio con recolectores enchufables (sondeo SNMP, sonda ICMP/TCP, listener de syslog por UDP). Configuración YAML validada con Pydantic. Calcula tasas a partir de los contadores en el borde (maneja el desbordamiento de Counter64 y los reinicios del equipo con `sysUpTime`). Búfer en memoria acotado cuando el bus no responde. |
+| `netsight-agent` | `collectors/` | Docker, Raspberry Pi (arm64) | Un proceso asyncio con recolectores enchufables (sondeo SNMP, sonda ICMP/TCP, listener de syslog por UDP). Configuración YAML validada con Pydantic. Calcula tasas a partir de los contadores en el borde (usa `sysUpTime` como reloj, así que una suspensión del agente no las infla, y maneja desbordamientos y reinicios). Búfer en memoria acotado cuando el bus no responde. |
 | `netsight-simulator` | `collectors/` | Docker (solo desarrollo y demo) | Dispositivos virtuales con patrón de tráfico diario, ruido y fallas inyectables. Habla protocolos reales (ver §6). Escribe un registro de fallas (verdad de campo) que se usa para medir el retraso de detección. |
 | `ingest-writer` | `backend/` | Docker | Consume `metrics.v1` / `inventory.v1` / `syslog.v1` y escribe en TimescaleDB con `INSERT ... SELECT unnest(...) ON CONFLICT DO NOTHING` por conjuntos (asyncpg). Idempotente por `(series_id, ts)`. |
 | `detector` | `backend/` (usa `ml/`) | Docker (nunca en la Pi) | Mantiene un búfer circular por serie, calcula las **mismas** features que el entrenamiento fuera de línea (importadas de `netsight_ml`), puntúa, aplica histéresis para abrir, actualizar y cerrar anomalías y publica en `anomalies.v1`. Mide la latencia de inferencia. |
@@ -339,6 +339,7 @@ backend y ml vive ahí.
 | [0012](adr/0012-jwt-access-and-refresh-tokens.md) | Tokens de acceso JWT de vida corta en memoria, token de refresco en una cookie HttpOnly | aceptado |
 | [0013](adr/0013-online-detector.md) | Detector en línea: modelo entrenado al construir la imagen, estado por serie, líneas base diarias | aceptado |
 | [0014](adr/0014-alerting-rules-dedup-outbox.md) | Alertas: reglas en YAML, una alerta por serie con cooldown, avisos en la base (outbox) | aceptado |
+| [0015](adr/0015-device-clock-rates-trimmed-baseline.md) | Tasas con el reloj del equipo y línea base con media recortada | aceptado |
 
 Herramientas por defecto: Python 3.12 (`requires-python = ">=3.12,<3.13"`), uv, ruff
 (lint y formato), mypy `--strict` (tipado de pydantic y SQLAlchemy 2), pytest +

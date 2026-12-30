@@ -87,8 +87,8 @@ Para apagar: `make down` (conserva los datos) o `make clean` (borra los volúmen
 
 | Qué | Resultado |
 |---|---|
-| F1 por evento, set sintético de prueba (semillas y parámetros distintos a los de entrenamiento) | z-score móvil **0.955** · Isolation Forest **0.870** (0.898 con el modelo entrenado en Linux que se despliega) · STL 0.833 |
-| F1 por evento en [NAB](https://github.com/numenta/NAB) (benchmark externo) | z-score 0.333 · Isolation Forest 0.232 · STL 0.038 |
+| F1 por evento, set sintético de prueba (semillas y parámetros distintos a los de entrenamiento) | z-score móvil **0.955** · Isolation Forest **0.888** (0.876 con el modelo entrenado en Linux que se despliega) · STL 0.813 |
+| F1 por evento en [NAB](https://github.com/numenta/NAB) (benchmark externo) | z-score 0.333 · Isolation Forest 0.189 · STL 0.171 |
 | Retraso de detección, test sintético (mediana / p95) | z-score 26 s / 2.1 min |
 | Latencia de inferencia, un sondeo de un dispositivo (22 series) | p50 7.6 ms · p95 9.9 ms |
 | Ingesta máxima sostenida (laptop, un writer) | ~1.5 millones de muestras/min, p95 0.74 s (el piso pedido era 50,000/min) |

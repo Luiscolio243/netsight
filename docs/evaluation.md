@@ -29,15 +29,15 @@ _Generado por `make evaluate` el 2026-12-24 (UTC); tolerancia 300 s, agrupación
 | Detector | Umbral (rareza) | Precision | Recall | **F1** | F1 sin caídas de enlace | Falsas alarmas / dispositivo-día | Retraso mediana | Retraso p95 |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|
 | z-score móvil | 5.3 | 0.914 | 1.000 | **0.955** | 0.941 | 0.17 | 26 s | 2.1 min |
-| Residuo STL | 5.2 | 0.915 | 0.764 | **0.833** | 0.769 | 0.13 | 32 s | 6.6 min |
-| Isolation Forest | 5.3 | 0.770 | 1.000 | **0.870** | 0.833 | 0.54 | 27 s | 89.4 min |
+| Residuo STL | 4.5 | 0.840 | 0.787 | **0.813** | 0.747 | 0.27 | 30 s | 6.4 min |
+| Isolation Forest | 5.3 | 0.799 | 1.000 | **0.888** | 0.856 | 0.46 | 28 s | 72.5 min |
 
 Recall por tipo de falla (detectadas / fallas):
 
 | Detector | Caída de enlace | Enlace intermitente | Saturación | Pérdida de paquetes | Degradación |
 |---|---:|---:|---:|---:|---:|
 | z-score móvil | 32/32 | 23/23 | 24/24 | 26/26 | 22/22 |
-| Residuo STL | 32/32 | 21/23 | 17/24 | 25/26 | 2/22 |
+| Residuo STL | 32/32 | 21/23 | 19/24 | 25/26 | 3/22 |
 | Isolation Forest | 32/32 | 23/23 | 24/24 | 26/26 | 22/22 |
 
 De esas, las que se detectaron por primera vez **después de que la falla había terminado** (dentro de la tolerancia de 300 s; en una degradación suele ser la vuelta a lo normal):
@@ -45,10 +45,10 @@ De esas, las que se detectaron por primera vez **después de que la falla había
 | Detector | Caída de enlace | Enlace intermitente | Saturación | Pérdida de paquetes | Degradación |
 |---|---:|---:|---:|---:|---:|
 | z-score móvil | 0/32 | 0/23 | 0/24 | 0/26 | 0/22 |
-| Residuo STL | 0/32 | 0/21 | 0/17 | 0/25 | 0/2 |
-| Isolation Forest | 0/32 | 0/23 | 0/24 | 0/26 | 8/22 |
+| Residuo STL | 0/32 | 0/21 | 0/19 | 0/25 | 0/3 |
+| Isolation Forest | 0/32 | 0/23 | 0/24 | 0/26 | 3/22 |
 
-Set de validación (aquí se eligieron los umbrales): z-score móvil F1 0.974, Residuo STL F1 0.880, Isolation Forest F1 0.936.
+Set de validación (aquí se eligieron los umbrales): z-score móvil F1 0.974, Residuo STL F1 0.886, Isolation Forest F1 0.941.
 
 ### NAB (externo)
 
@@ -57,13 +57,13 @@ Se puntúan 99 de 116 ventanas etiquetadas en 58 series (las demás empiezan ant
 | Detector | Precision | Recall | **F1** | Eventos de falsa alarma | Retraso mediana |
 |---|---:|---:|---:|---:|---:|
 | z-score móvil (calibración sintética) | 0.284 | 0.404 | **0.333** | 101 | 792.5 min |
-| Residuo STL (calibración sintética) | 0.286 | 0.020 | **0.038** | 5 | 707.5 min |
-| Isolation Forest (modelo sintético) | 0.144 | 0.596 | **0.232** | 350 | 890.0 min |
-| Isolation Forest (ajustado en cada serie de NAB) | 0.073 | 0.515 | **0.128** | 645 | 595.0 min |
+| Residuo STL (calibración sintética) | 0.293 | 0.121 | **0.171** | 29 | 972.5 min |
+| Isolation Forest (modelo sintético) | 0.112 | 0.606 | **0.189** | 475 | 795.0 min |
+| Isolation Forest (ajustado en cada serie de NAB) | 0.073 | 0.495 | **0.127** | 622 | 425.0 min |
 
 ### Latencia de inferencia
 
-Features y scores del Isolation Forest para un sondeo de un dispositivo (22 series), un solo hilo, 400 sondeos: p50 8.0 ms, p95 13.7 ms.
+Features y scores del Isolation Forest para un sondeo de un dispositivo (22 series), un solo hilo, 400 sondeos: p50 7.0 ms, p95 10.2 ms.
 
 <!-- results:end -->
 
@@ -73,42 +73,47 @@ Features y scores del Isolation Forest para un sondeo de un dispositivo (22 seri
 
 ![Retraso de detección en el set de prueba](evaluation/delays.png)
 
-![Una degradación del set de prueba y la detección del Isolation Forest](evaluation/example-degradation.png)
+![Una degradación del set de prueba contra su línea base](evaluation/example-degradation.png)
 
 ## Cómo leer los resultados
 
-_Escrito después de la única corrida sobre el set de prueba; nada del protocolo se
-cambió por ella. Volver a correr `make evaluate` en la misma máquina reprodujo todos los
-números._
+_El set de prueba se ha puntuado con dos versiones del sistema. La primera (2026-12-23)
+fue la única corrida del protocolo congelado, y repetirla en la misma máquina reprodujo
+todos los números. La segunda (2026-12-24) siguió a un cambio en la línea base (ADR-0015),
+hecho para resistir datos imposibles y no para subir el F1. El recorte se fijó y se versionó
+antes de volver a puntuar, y no se ajustó después. Los números de arriba son de la segunda;
+el antes y el después están en *Cambio de la línea base*._
 
 * **Se cumple la meta, pero no con el mejor detector.** El Isolation Forest llega a un F1
-  de 0.870 en el set de prueba (meta ≥ 0.85). La línea base de z-score móvil es mejor en
-  todas las medidas. Los dos encuentran las 127 fallas, pero el bosque levanta 38 eventos
+  de 0.888 en el set de prueba (meta ≥ 0.85). La línea base de z-score móvil es mejor en
+  todas las medidas. Los dos encuentran las 127 fallas, pero el bosque levanta 32 eventos
   de falsa alarma contra 12, y su retraso p95 es mucho mayor. La mayoría de estas fallas
   son cambios de nivel claros, y una hora de estadísticas móviles basta para
   encontrarlas. Aquí las nueve features del bosque no compraron recall extra; costaron
   precision, sobre todo en horas pico. Por eso el detector en línea usa el z-score por
   defecto; `NETSIGHT_MODEL=iforest` lo cambia.
-* **Brecha entre validación y prueba.** El F1 baja de 0.974 / 0.880 / 0.936 (z-score /
-  STL / bosque) en validación a 0.955 / 0.833 / 0.870 en el set de prueba. Las fallas de
+* **Brecha entre validación y prueba.** El F1 baja de 0.974 / 0.886 / 0.941 (z-score /
+  STL / bosque) en validación a 0.955 / 0.813 / 0.888 en el set de prueba. Las fallas de
   prueba son más débiles, el doble de frecuentes y todas en horas pico, así que es la
   dirección esperada.
-* **Las degradaciones son el caso difícil.** STL detecta 2 de 22. El z-score marca las 22
-  mientras están ocurriendo. El bosque también cuenta 22, pero 8 se marcaron por primera
+* **Las degradaciones son el caso difícil.** STL detecta 3 de 22. El z-score marca las 22
+  mientras están ocurriendo. El bosque también cuenta 22, pero 3 se marcaron por primera
   vez solo después de que la falla había terminado, cuando la métrica volvió a lo
   normal. Eso cae dentro de la tolerancia de 300 s, así que la métrica lo cuenta, pero a
-  un operador se le habría avisado al final del incidente. También es la razón de que el
-  retraso p95 del bosque sea de 89 minutos.
+  un operador se le habría avisado al final del incidente. Las rampas lentas también son la
+  razón de que el retraso p95 del bosque sea de 73 minutos.
 * **La línea base diaria aprende los incidentes de ayer.** El ejemplo de arriba es la
   primera degradación puntuada del set de prueba, elegida con esa regla fija. Su línea
   *esperada* sube junto con la falla porque el mismo switch tuvo una degradación de 144
   minutos casi a la misma hora el día anterior (15:41 contra 15:45 UTC). La componente
   estacional de STL, ajustada con tres días, absorbió la falla de ese día como parte del
-  ciclo diario. Con cuatro fallas por dispositivo-día, todas entre las 08:00 y las 20:00,
-  esos traslapes son comunes en el set de prueba. Esto afecta sobre todo a STL, y al
-  bosque a través de su feature `z_now`.
-* **NAB da mucho más bajo**, como se esperaba: z-score 0.333, Isolation Forest 0.232, STL
-  0.038, y 0.128 para un bosque ajustado en cada serie de NAB. Las series de NAB no son
+  ciclo diario; en esa CPU, el bosque ya no abre ninguna anomalía (la falla cuenta como
+  detectada por otra métrica del equipo). Recortar cada intervalo no lo evita: una falla de
+  dos horas llena intervalos completos. Con cuatro fallas por dispositivo-día, todas entre
+  las 08:00 y las 20:00, esos traslapes son comunes en el set de prueba. Esto afecta sobre
+  todo a STL, y al bosque a través de su feature `z_now`.
+* **NAB da mucho más bajo**, como se esperaba: z-score 0.333, Isolation Forest 0.189, STL
+  0.171, y 0.127 para un bosque ajustado en cada serie de NAB. Las series de NAB no son
   métricas de red, muchas no tienen ciclo diario y los umbrales se calibraron con datos
   sintéticos. Los retrasos se miden desde el inicio de cada ventana de NAB. Las ventanas
   de NAB están centradas en el punto etiquetado y abarcan el 10 % de la serie repartido
@@ -122,13 +127,13 @@ números._
   | | Windows (bloque de arriba) | Linux (imágenes de los servicios) |
   |---|---:|---:|
   | z-score móvil, F1 de prueba / F1 en NAB | 0.955 / 0.333 | 0.955 / 0.333 |
-  | Residuo STL, F1 de prueba / F1 en NAB | 0.833 / 0.038 | 0.833 / 0.038 |
-  | Isolation Forest, F1 de validación | 0.936 | 0.945 |
-  | Isolation Forest, F1 de prueba (P / R) | 0.870 (0.770 / 1.000) | 0.898 (0.814 / 1.000) |
-  | Isolation Forest, eventos de falsa alarma | 38 | 29 |
-  | Isolation Forest, degradaciones marcadas solo después del final | 8 / 22 | 4 / 22 |
-  | Isolation Forest, retraso p95 | 89 min | 60 min |
-  | Isolation Forest, F1 en NAB | 0.232 | 0.255 |
+  | Residuo STL, F1 de prueba / F1 en NAB | 0.813 / 0.171 | 0.813 / 0.171 |
+  | Isolation Forest, F1 de validación | 0.941 | 0.936 |
+  | Isolation Forest, F1 de prueba (P / R) | 0.888 (0.799 / 1.000) | 0.876 (0.779 / 1.000) |
+  | Isolation Forest, eventos de falsa alarma | 32 | 36 |
+  | Isolation Forest, degradaciones marcadas solo después del final | 3 / 22 | 6 / 22 |
+  | Isolation Forest, retraso p95 | 73 min | 87 min |
+  | Isolation Forest, F1 en NAB | 0.189 | 0.172 |
 
   Los umbrales son los mismos. Las librerías numéricas de las plataformas difieren en
   los últimos dígitos (los ajustes de STL usan LAPACK), lo que cambia un poco las
@@ -139,6 +144,28 @@ números._
   puntajes de validación en Linux. Los resultados de Linux están en
   `docs/evaluation/results-linux.json`.
 
+### Cambio de la línea base (ADR-0015)
+
+Cada intervalo de 15 minutos de la línea base pasó de ser un promedio a ser una media
+recortada, para que un dato imposible no la mueva. F1 antes → después:
+
+| Detector | Prueba, Windows | Prueba, Linux | NAB, Windows | NAB, Linux |
+|---|---:|---:|---:|---:|
+| z-score móvil (por defecto) | 0.955 → 0.955 | 0.955 → 0.955 | 0.333 → 0.333 | 0.333 → 0.333 |
+| Residuo STL | 0.833 → 0.813 | 0.833 → 0.813 | 0.038 → 0.171 | 0.038 → 0.171 |
+| Isolation Forest | 0.870 → 0.888 | 0.898 → 0.876 | 0.232 → 0.189 | 0.255 → 0.172 |
+
+* **El z-score no cambia**, porque compara contra la hora anterior y no usa la línea base.
+  En línea, la línea base decide su valor "esperado" y si una anomalía está por encima o por
+  debajo de lo normal.
+* **STL empeora en el set de prueba.** Su umbral, elegido en validación, bajó de 5.2 a 4.5:
+  detecta 100 fallas en vez de 97, pero levanta 19 eventos de falsa alarma en vez de 9. En
+  NAB mejora (12 ventanas detectadas en vez de 2).
+* **El bosque no muestra un cambio claro en el set de prueba:** sube en Windows y baja en
+  Linux, dentro de la diferencia que ya había entre plataformas. **En NAB empeora en las
+  dos** (de 350 a 475 eventos de falsa alarma en Windows, de 291 a 540 en Linux).
+* El dueño decidió conservar el recorte con estos números a la vista (2026-12-30).
+
 Lo que no se hizo (cada cosa necesitaría un split de prueba nuevo, con semillas nuevas,
 para medirse con honestidad): dejar fuera del siguiente reajuste de la línea base las
 muestras de las anomalías que abrió el detector; construir el perfil estacional con una
@@ -148,8 +175,9 @@ lentas (una feature de tendencia de horas, no de 5 minutos).
 ## Protocolo
 
 El protocolo y la configuración de esta sección se fijaron y se versionaron **antes** de
-puntuar el set de prueba por primera vez. Después, el set de prueba se puntuó una sola
-vez; no se cambió nada.
+puntuar el set de prueba por primera vez, y esa versión se puntuó una sola vez. El único
+cambio posterior es la media recortada de la línea base (ADR-0015), con la que el set de
+prueba se puntuó por segunda vez.
 
 ### Datos sintéticos
 
@@ -220,7 +248,8 @@ la rareza supera un umbral R elegido en el set de validación.
 * **Residuo STL** (línea base): una línea base diaria por serie, reajustada en cada
   medianoche UTC con los tres días anteriores: medias recortadas en bins de 15 minutos
   (sin el 10 % más alto ni el 10 % más bajo de cada bin, y al menos una muestra por lado
-  si hay tres o más; ADR-0015), STL robusto con periodo de un día; valor esperado = último nivel de la tendencia + el
+  si hay tres o más; ADR-0015), STL robusto con periodo de un día; valor esperado = último
+  nivel de la tendencia + el
   último día de la componente estacional; escala = MAD de los residuos crudos del último
   día. Puntaje `|x − esperado| / escala`.
 * **Isolation Forest** (modelo principal): un bosque (100 árboles, 256 muestras por
@@ -272,7 +301,9 @@ Isolation Forest):
 5. Las últimas dos features del plan, `flips` y `z_roll`: Isolation Forest 0.936.
 
 Configuración congelada (F1 de validación): **z-score R = 5.3 (0.974), STL R = 5.2
-(0.880), Isolation Forest R = 5.3 (0.936)**.
+(0.880), Isolation Forest R = 5.3 (0.936)**. Con la línea base recortada del ADR-0015, el
+mismo procedimiento elige **z-score R = 5.3 (0.974), STL R = 4.5 (0.886), Isolation Forest
+R = 5.3 (0.941)**.
 
 ### NAB (externo)
 

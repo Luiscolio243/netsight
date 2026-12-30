@@ -174,6 +174,65 @@ services:
     restart: unless-stopped
     logging: *logging
 
+  alerter:
+    build: *backend-build
+    command: ["netsight-alerter"]
+    environment:
+      NETSIGHT_DATABASE_URL: *database-url
+      NETSIGHT_BUS_URL: redis://redis:6379/0
+      NETSIGHT_LOG_LEVEL: ${LOG_LEVEL:-INFO}
+      NETSIGHT_RULES_PATH: /etc/netsight/alerts/rules.yaml
+      NETSIGHT_DASHBOARD_URL: ${NETSIGHT_DASHBOARD_URL:-http://localhost:8081}
+      NETSIGHT_DISPLAY_TIMEZONE: ${NETSIGHT_DISPLAY_TIMEZONE:-America/Mexico_City}
+      # Development default: the simulator's stand-in for the Telegram Bot API (messages
+      # at http://localhost:8091/telegram/messages). For a real bot set TELEGRAM_API_BASE,
+      # TELEGRAM_BOT_TOKEN and TELEGRAM_CHAT_ID in .env (see .env.example).
+      NETSIGHT_TELEGRAM_API_BASE: ${TELEGRAM_API_BASE:-http://simulator:8090/telegram}
+      NETSIGHT_TELEGRAM_BOT_TOKEN: ${TELEGRAM_BOT_TOKEN:-dev-token}
+      NETSIGHT_TELEGRAM_CHAT_ID: ${TELEGRAM_CHAT_ID:-dev-chat}
+      # Development default: Mailpit (inbox at http://localhost:8025).
+      NETSIGHT_SMTP_HOST: ${SMTP_HOST:-mailpit}
+      NETSIGHT_SMTP_PORT: ${SMTP_PORT:-1025}
+      NETSIGHT_SMTP_USERNAME: ${SMTP_USERNAME:-}
+      NETSIGHT_SMTP_PASSWORD: ${SMTP_PASSWORD:-}
+      NETSIGHT_SMTP_STARTTLS: ${SMTP_STARTTLS:-false}
+      NETSIGHT_EMAIL_FROM: ${ALERT_EMAIL_FROM:-NetSight <alertas@netsight.local>}
+      NETSIGHT_EMAIL_TO: ${ALERT_EMAIL_TO:-noc@netsight.local}
+      MPLCONFIGDIR: /tmp/matplotlib
+    volumes:
+      - ./alerts/rules.yaml:/etc/netsight/alerts/rules.yaml:ro
+    ports:
+      - "127.0.0.1:${ALERTER_METRICS_PORT:-9105}:9105"
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+      redis:
+        condition: service_healthy
+      mailpit:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "python", "-c",
+             "import urllib.request; urllib.request.urlopen('http://127.0.0.1:9105/metrics', timeout=3)"]
+      <<: *python-healthcheck
+    restart: unless-stopped
+    logging: *logging
+
+  mailpit:
+    image: axllent/mailpit:v1.35.1
+    environment:
+      MP_MAX_MESSAGES: 1000
+      MP_SMTP_AUTH_ACCEPT_ANY: 1
+      MP_SMTP_AUTH_ALLOW_INSECURE: 1
+    ports:
+      - "127.0.0.1:${MAILPIT_PORT:-8025}:8025"
+    healthcheck:
+      test: ["CMD", "/mailpit", "readyz"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+    restart: unless-stopped
+    logging: *logging
+
   web:
     build:
       context: ../frontend

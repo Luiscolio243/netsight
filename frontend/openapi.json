@@ -14,6 +14,20 @@
             ],
             "title": "Anomaly Id"
           },
+          "channels": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Channels",
+            "type": "array"
+          },
+          "deliveries": {
+            "items": {
+              "$ref": "#/components/schemas/DeliveryOut"
+            },
+            "title": "Deliveries",
+            "type": "array"
+          },
           "device": {
             "anyOf": [
               {
@@ -34,9 +48,46 @@
             "title": "Id",
             "type": "integer"
           },
+          "interface": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Interface"
+          },
+          "kind": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Kind"
+          },
           "message": {
             "title": "Message",
             "type": "string"
+          },
+          "metric": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Metric"
+          },
+          "occurrences": {
+            "title": "Occurrences",
+            "type": "integer"
           },
           "resolved_at": {
             "anyOf": [
@@ -80,13 +131,19 @@
           "id",
           "anomaly_id",
           "device",
+          "interface",
+          "metric",
+          "kind",
           "rule",
           "severity",
           "status",
           "title",
           "message",
+          "occurrences",
+          "channels",
           "fired_at",
-          "resolved_at"
+          "resolved_at",
+          "deliveries"
         ],
         "title": "AlertOut",
         "type": "object"
@@ -206,6 +263,99 @@
           "details"
         ],
         "title": "AnomalyOut",
+        "type": "object"
+      },
+      "DeliveryOut": {
+        "description": "One notice of an alert on one channel.",
+        "properties": {
+          "attempts": {
+            "title": "Attempts",
+            "type": "integer"
+          },
+          "channel": {
+            "enum": [
+              "telegram",
+              "email"
+            ],
+            "title": "Channel",
+            "type": "string"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error"
+          },
+          "id": {
+            "title": "Id",
+            "type": "integer"
+          },
+          "kind": {
+            "enum": [
+              "fired",
+              "escalated",
+              "reopened",
+              "resolved"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "latency_s": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Latency S"
+          },
+          "notified_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Notified At"
+          },
+          "status": {
+            "enum": [
+              "pending",
+              "sent",
+              "failed",
+              "cancelled"
+            ],
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "kind",
+          "channel",
+          "status",
+          "attempts",
+          "created_at",
+          "notified_at",
+          "latency_s",
+          "error"
+        ],
+        "title": "DeliveryOut",
         "type": "object"
       },
       "DeviceDetail": {

@@ -4,6 +4,7 @@ import { BrowserRouter, Route, Routes } from "react-router";
 import { AuthProvider } from "./auth/AuthProvider";
 import { RequireAuth } from "./auth/RequireAuth";
 import { Layout } from "./components/Layout";
+import { AlertsPage } from "./pages/AlertsPage";
 import { DevicesPage } from "./pages/DevicesPage";
 import { LoginPage } from "./pages/LoginPage";
 import { makeQueryClient } from "./queryClient";
@@ -32,6 +33,7 @@ export function AppRoutes() {
         }
       >
         <Route index element={<DevicesPage />} />
+        <Route path="alerts" element={<AlertsPage />} />
         <Route
           path="devices/:name"
           element={

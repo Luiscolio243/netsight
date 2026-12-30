@@ -36,6 +36,8 @@ def test_rate_tracker_ignores_non_increasing_time() -> None:
     tracker = RateTracker()
     tracker.rate("k", 0, 10.0, bits=COUNTER64)
     assert tracker.rate("k", 100, 10.0, bits=COUNTER64) is None
+    # The increase seen while the clock stood still counts in the next interval.
+    assert tracker.rate("k", 300, 20.0, bits=COUNTER64) == 30.0
 
 
 def test_forget_by_device_prefix() -> None:

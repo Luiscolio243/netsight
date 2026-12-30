@@ -1,6 +1,6 @@
 import { http, HttpResponse, ws } from "msw";
 import { setupServer } from "msw/node";
-import { admin, anomaly, detail, devices, metrics, syslogEvents } from "./fixtures";
+import { admin, alerts, anomaly, detail, devices, metrics, syslogEvents } from "./fixtures";
 
 export const API = "*/api/v1";
 
@@ -39,6 +39,19 @@ export const handlers = [
   }),
   http.get(`${API}/anomalies`, () => HttpResponse.json({ items: [anomaly()], next_cursor: null })),
   http.get(`${API}/syslog`, () => HttpResponse.json({ items: syslogEvents, next_cursor: null })),
+  http.get(`${API}/alerts`, ({ request }) => {
+    const query = new URL(request.url).searchParams;
+    const status = query.get("status");
+    const severity = query.getAll("severity");
+    const device = query.get("device");
+    const items = alerts.filter(
+      (a) =>
+        (status === null || a.status === status) &&
+        (severity.length === 0 || severity.includes(a.severity)) &&
+        (device === null || a.device === device),
+    );
+    return HttpResponse.json({ items, next_cursor: null });
+  }),
   // The live endpoint accepts any token and subscription, and sends nothing on its own.
   liveLink.addEventListener("connection", ({ client }) => {
     client.addEventListener("message", (event) => {

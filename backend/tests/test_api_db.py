@@ -561,6 +561,45 @@ async def test_alerts(api: Api, viewer: dict[str, str]) -> None:
     assert second["next_cursor"] is None
 
 
+async def test_alert_deliveries(api: Api, viewer: dict[str, str]) -> None:
+    now = await _fleet(api.store)
+    alert_id = await api.db.fetchval(
+        """
+        INSERT INTO alerts (device_id, interface_id, metric, kind, rule, dedup_key, severity,
+                            status, title, fired_at, occurrences, channels)
+        SELECT d.id, i.id, 'if_oper_up', 'link_state', 'criticas', 'r1|Gi0/1|if_oper_up',
+               'critical', 'firing', 'Enlace Gi0/1 caído', $1, 3, '{email,telegram}'
+        FROM devices d JOIN interfaces i ON i.device_id = d.id AND i.name = 'Gi0/1'
+        WHERE d.name = 'r1'
+        RETURNING id
+        """,
+        now,
+    )
+    await api.db.execute(
+        """
+        INSERT INTO notifications (alert_id, kind, channel, status, attempts, created_at,
+                                   sample_ingested_at, notified_at, error)
+        VALUES ($1, 'fired', 'telegram', 'sent', 1, $2, $2,
+                $2::timestamptz + interval '1.25 s', NULL),
+               ($1, 'fired', 'email', 'pending', 2, $2, $2, NULL, 'smtp: down')
+        """,
+        alert_id,
+        now,
+    )
+    alert = (await api.get("/alerts", viewer)).json()["items"][0]
+    assert (alert["device"], alert["interface"], alert["metric"]) == ("r1", "Gi0/1", "if_oper_up")
+    assert alert["occurrences"] == 3
+    assert alert["channels"] == ["email", "telegram"]
+    telegram, email = alert["deliveries"]
+    assert (telegram["channel"], telegram["status"], telegram["latency_s"]) == (
+        "telegram",
+        "sent",
+        1.25,
+    )
+    assert (email["status"], email["attempts"], email["error"]) == ("pending", 2, "smtp: down")
+    assert email["latency_s"] is None
+
+
 async def test_syslog(api: Api, viewer: dict[str, str]) -> None:
     now = await _fleet(api.store)
     events = [

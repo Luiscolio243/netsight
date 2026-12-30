@@ -4,8 +4,9 @@ from __future__ import annotations
 
 from pathlib import Path
 from typing import Annotated, Literal
+from zoneinfo import ZoneInfo
 
-from pydantic import BeforeValidator, Field, SecretStr
+from pydantic import AfterValidator, BeforeValidator, Field, SecretStr
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -17,6 +18,12 @@ def _blank_is_unset(value: object) -> object:
 
 
 OptionalSecret = Annotated[SecretStr | None, BeforeValidator(_blank_is_unset)]
+OptionalStr = Annotated[str | None, BeforeValidator(_blank_is_unset)]
+
+
+def _known_zone(value: str) -> str:
+    ZoneInfo(value)  # raises for an unknown zone
+    return value
 
 
 class DatabaseSettings(BaseSettings):
@@ -99,3 +106,51 @@ class ApiSettings(DatabaseSettings):
     login_window_s: float = Field(default=300.0, gt=0)
     log_level: str = "INFO"
     log_json: bool = True
+
+
+class AlerterSettings(DatabaseSettings):
+    """Alert rules and notification channels (ADR-0014). A channel whose settings are
+    missing is off: its alerts still show in the dashboard, nothing is sent."""
+
+    bus_url: str = "redis://localhost:6379/0"
+    consumer_name: str = Field(default="alerter-1", min_length=1)
+    batch_size: int = Field(default=100, ge=1, le=10_000)
+    db_pool_size: int = Field(default=4, ge=1, le=100)
+    metrics_port: int = 9105
+    rules_path: Path = Path("/etc/netsight/alerts/rules.yaml")
+    dashboard_url: str = "http://localhost:8081"
+    """Base of the links in notices."""
+    display_timezone: Annotated[str, AfterValidator(_known_zone)] = "America/Mexico_City"
+    """Times in notices are shown in this zone."""
+    chart_window_s: float = Field(default=3 * 3600.0, ge=600, le=86_400)
+    delivery_workers: int = Field(default=4, ge=1, le=64)
+    max_attempts: int = Field(default=6, ge=1, le=50)
+    retry_base_s: float = Field(default=5.0, gt=0)
+    retry_max_s: float = Field(default=600.0, gt=0)
+    due_poll_s: float = Field(default=2.0, gt=0)
+    """How often pending retries and held "resolved" notices are looked for."""
+    sweep_interval_s: float = Field(default=30.0, gt=0)
+    sweep_grace_s: float = Field(default=120.0, ge=0)
+    """An anomaly that ended this long ago with its alert still open is closed by the
+    sweep (its "closed" event never arrived, e.g. after a detector restart)."""
+
+    telegram_bot_token: OptionalSecret = None
+    telegram_chat_id: OptionalStr = None
+    telegram_api_base: str = "https://api.telegram.org"
+
+    smtp_host: OptionalStr = None
+    smtp_port: int = Field(default=587, ge=1, le=65_535)
+    smtp_username: OptionalStr = None
+    smtp_password: OptionalSecret = None
+    smtp_starttls: bool = False
+    smtp_tls: bool = False
+    email_from: str = "NetSight <alertas@netsight.local>"
+    email_to: str = ""
+    """Comma-separated recipients."""
+
+    log_level: str = "INFO"
+    log_json: bool = True
+
+    @property
+    def email_recipients(self) -> list[str]:
+        return [a.strip() for a in self.email_to.split(",") if a.strip()]

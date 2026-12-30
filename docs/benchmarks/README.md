@@ -145,3 +145,64 @@ por dispositivo-hora), retraso mediano de 25 s. El análisis está en
 [`docs/evaluation.md`](../evaluation.md#verificación-en-vivo-stack-de-compose).
 
 Reporte crudo: [`live-detection.json`](live-detection.json).
+
+## Latencia de alerta (Fase 4, local)
+
+`make bench-alerts` (script: [`scripts/bench_alerts.py`](../../scripts/bench_alerts.py))
+mide la latencia de alerta de punta a punta en el stack local, con los dos canales de
+desarrollo: Mailpit (SMTP) y el sustituto de la API de bots de Telegram del simulador.
+
+### Método
+
+- **Carga:** 20 caídas de enlace (`link_down`, 120 s cada una) inyectadas en el
+  simulador, una cada 20 s, en 20 interfaces distintas repartidas entre los 10
+  dispositivos. Son fallas independientes, no una ráfaga. Se saltan las interfaces que
+  tuvieron una alerta en los últimos 20 minutos, porque dentro del cooldown la anomalía
+  nueva reabre la alerta anterior sin avisar (ADR-0014) y no habría nada que medir.
+- **Camino completo:** el agente sondea por SNMP cada 15 s, el writer y el detector
+  consumen el lote, el detector abre la anomalía (dos de tres sondeos marcados) y la
+  publica en `anomalies.v1`, el alerter aplica las reglas, guarda la alerta y sus avisos,
+  dibuja la gráfica y manda el aviso por cada canal de la regla (`criticas`: Telegram y
+  correo).
+- **Latencia de alerta** (el criterio de éxito, p95 < 5 s): desde que la muestra que
+  abrió la anomalía entra a Redis (hora del broker) hasta que el canal acepta el aviso.
+  Ambas marcas las guarda el propio pipeline en cada aviso
+  (`notified_at − sample_ingested_at`).
+- **Se reportan aparte** el tiempo de detección (inicio de la falla en el simulador →
+  anomalía guardada) y el tiempo hasta el aviso (inicio de la falla → canal acepta), que
+  suman el intervalo de sondeo y la confirmación del detector; no forman parte del
+  criterio.
+- **Qué no mide:** la red hacia Telegram o hacia un servidor SMTP real (los dos canales
+  corren en el mismo equipo) ni los reintentos: un aviso que falla y se reintenta mide
+  el backoff, no el pipeline, y el reporte lo cuenta aparte.
+
+### Resultados — 2026-12-24 (commit `5dd1ada`)
+
+Mismo equipo que la ingesta (laptop i5-1240P, Docker Desktop en WSL 2), con el stack
+completo corriendo y nada más en paralelo.
+
+| | n | p50 | p95 | máximo |
+|---|---:|---:|---:|---:|
+| **Latencia de alerta**, ambos canales | 40 | **0.20 s** | **0.24 s** | 0.35 s |
+| Latencia de alerta, Telegram (simulado) | 20 | 0.18 s | 0.24 s | 0.29 s |
+| Latencia de alerta, correo (Mailpit) | 20 | 0.20 s | 0.24 s | 0.35 s |
+| Inicio de la falla → anomalía guardada | 20 | 23.5 s | 28.3 s | 29.8 s |
+| Inicio de la falla → aviso enviado | 20 | 23.7 s | 28.6 s | 30.0 s |
+
+**Latencia de alerta p95: 0.24 s**, unas 20 veces por debajo de la meta de 5 s. Las 20
+fallas se avisaron por los dos canales, todos los avisos al primer intento.
+
+Cómo leer los números:
+
+- Casi todo el tiempo hasta el aviso es detección: el agente sondea cada 15 s y el detector
+  confirma la caída en dos de tres sondeos. Desde que la anomalía existe, el aviso tarda
+  décimas de segundo (reglas, escritura del estado y los avisos, gráfica y envío).
+- La cola depende de la carga del equipo. En una corrida anterior, con la suite del
+  frontend (vitest con cobertura) corriendo en paralelo durante las primeras fallas, la
+  latencia dio p95 2.88 s y máximo 4.51 s: dentro de la meta, pero con poco margen en esas
+  dos fallas. Sin esa carga, las otras 18 de esa corrida quedaron entre 0.14 y 0.56 s.
+- Los canales corren en el mismo equipo. Con Telegram y un SMTP reales se suman la red y
+  el tiempo de respuesta de cada servicio, que esta medición no incluye; el reintento con
+  backoff solo entra si el canal falla.
+
+Reporte crudo: [`alerts-latest.json`](alerts-latest.json).

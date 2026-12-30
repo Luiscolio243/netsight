@@ -1,11 +1,13 @@
 """Expected value of a series from a daily STL decomposition, refitted once a day.
 
 At a refit instant ``at`` the series history ``[at - 3 d, at)`` is averaged into 15-minute
-bins and decomposed with robust STL (period one day). Until the next refit the expected
-value is ``level + seasonal(time of day)``: ``level`` is the last trend value and the
-seasonal profile is the last day of the seasonal component. The noise ``scale`` is the
-median absolute deviation of the raw residuals over the last day (robust to the faults
-the history contains), floored per metric so flat series do not divide by zero.
+bins and decomposed with robust STL (period one day). Each bin is a trimmed mean, so one
+impossible sample cannot move it (ADR-0015); robust STL alone does not absorb a bin that is
+thousands of times off. Until the next refit the expected value is
+``level + seasonal(time of day)``: ``level`` is the last trend value and the seasonal
+profile is the last day of the seasonal component. The noise ``scale`` is the median
+absolute deviation of the raw residuals over the last day (robust to the faults the history
+contains), floored per metric so flat series do not divide by zero.
 
 The online detector and the offline evaluation both call ``fit_baseline``; they differ
 only in when the first fit happens (startup instead of midnight).
@@ -17,6 +19,7 @@ import math
 from dataclasses import dataclass, replace
 
 import numpy as np
+from numpy.typing import NDArray
 from statsmodels.tsa.seasonal import STL
 
 from netsight_ml.families import RELATIVE_FLOOR
@@ -30,6 +33,10 @@ SCALE_WINDOW_S = DAY_S
 MAD_TO_STD = 1.4826
 MIN_COVERAGE = 0.8
 """Share of 15-minute bins that must hold data."""
+TRIM_SHARE = 0.1
+"""Share of the samples of a bin dropped from each end before averaging, at least one."""
+MIN_TRIMMED = 3
+"""Smaller bins are averaged whole: two samples cannot tell which one is wrong."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -75,6 +82,27 @@ def bin_size(interval_s: float) -> float:
     return rounded if DAY_S % rounded == 0 and DAY_S / rounded >= 4 else DAY_S / 24
 
 
+def trimmed_bin_means(index: NDArray[np.int64], x: Floats, nbins: int) -> Floats:
+    """Mean of each bin without its lowest and highest samples (NaN for an empty bin).
+
+    The trim is by rank within the bin, so how far off a sample is does not matter. Bins of
+    three (5-minute means, as the detector reads its older history) become their median.
+    """
+    counts = np.bincount(index, minlength=nbins)
+    cut = np.where(
+        counts >= MIN_TRIMMED, np.maximum(1, np.floor(TRIM_SHARE * counts).astype(np.int64)), 0
+    )
+    order = np.lexsort((x, index))
+    bins = index[order]
+    rank = np.arange(bins.shape[0]) - (np.cumsum(counts) - counts)[bins]
+    kept = (rank >= cut[bins]) & (rank < (counts - cut)[bins])
+    sums = np.bincount(bins[kept], weights=x[order][kept], minlength=nbins)
+    means = np.full(nbins, np.nan)
+    have = counts > 0
+    means[have] = sums[have] / (counts - 2 * cut)[have]
+    return means
+
+
 def fit_baseline(
     t: Floats,
     x: Floats,
@@ -96,14 +124,13 @@ def fit_baseline(
     first_bin = math.floor(ts[0] / bin_s)
     nbins = math.ceil(at / bin_s) - first_bin
     index = np.floor(ts / bin_s).astype(np.int64) - first_bin
-    counts = np.bincount(index, minlength=nbins)[:nbins]
-    sums = np.bincount(index, weights=xs, minlength=nbins)[:nbins]
-    have = counts > 0
+    means = trimmed_bin_means(index, xs, nbins)
+    have = np.isfinite(means)
     if nbins < 2 * period - 1 or have.mean() < MIN_COVERAGE:
         return None
     positions = np.arange(nbins)
-    means = np.interp(positions, positions[have], sums[have] / counts[have])
-    result = STL(means, period=period, robust=True).fit()
+    filled = np.interp(positions, positions[have], means[have])
+    result = STL(filled, period=period, robust=True).fit()
     trend = np.asarray(result.trend, dtype=np.float64)
     component = np.asarray(result.seasonal, dtype=np.float64)
     last = np.arange(nbins - period, nbins)

@@ -1,7 +1,8 @@
 import { Link, useParams, useSearchParams } from "react-router";
 import { ApiError, describeError } from "../api/client";
-import { useAnomalies, useDevice, useMetrics, useSyslog } from "../api/queries";
+import { useAlerts, useAnomalies, useDevice, useMetrics, useSyslog } from "../api/queries";
 import type { DeviceDetail, MetricsResponse, SyslogOut } from "../api/types";
+import { AlertList } from "../components/AlertList";
 import { AnomalyList } from "../components/AnomalyList";
 import { MetricChart } from "../components/MetricChart";
 import { StatusBadge } from "../components/StatusBadge";
@@ -166,6 +167,7 @@ export function DeviceDetailPage() {
   const metrics = useMetrics(name, range, iface, device.isSuccess);
   const anomalies = useAnomalies(name, range);
   const syslog = useSyslog(name, range);
+  const alerts = useAlerts({ device: name, limit: 20 });
   const stream = useLive(name, live, spanOf(range));
   const theme = useChartTheme();
   const now = useNow(live ? 5_000 : 60_000);
@@ -295,6 +297,18 @@ export function DeviceDetailPage() {
         </section>
         <Interfaces device={device.data} />
       </div>
+
+      <section className={ui.card} aria-labelledby="alerts-heading">
+        <div className={ui.cardHeader}>
+          <h2 id="alerts-heading">Alertas</h2>
+          <span className={ui.subtitle}>Las 20 más recientes</span>
+        </div>
+        {alerts.isError ? (
+          <p className={ui.error}>No se pudieron cargar las alertas.</p>
+        ) : (
+          <AlertList alerts={alerts.data?.items ?? []} now={now} />
+        )}
+      </section>
 
       <Syslog events={syslog.data?.items ?? []} error={syslog.isError} />
     </div>

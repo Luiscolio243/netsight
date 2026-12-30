@@ -255,3 +255,35 @@ def test_agent_measurement_adds_the_agents_noise() -> None:
     exact = model.state_at(T0 + 60.0).rtt_ms
     assert len({round(r, 6) for r in rtts if r is not None}) > 100  # echoes add noise
     assert abs(statistics.fmean(r for r in rtts if r is not None) - exact) < 0.5 * exact
+
+
+async def test_fake_telegram_keeps_messages_and_photos(simulator: Simulator) -> None:
+    client = TestClient(create_app(simulator))
+    png = b"\x89PNG\r\n\x1a\n" + b"\x00" * 16
+    sent = client.post(
+        "/telegram/bot123:abc/sendPhoto",
+        data={"chat_id": "-1001", "caption": "<b>Enlace caído</b>", "parse_mode": "HTML"},
+        files={"photo": ("alerta.png", png, "image/png")},
+    )
+    assert sent.status_code == 200
+    assert sent.json()["ok"] is True
+    text = client.post(
+        "/telegram/bot123:abc/sendMessage", json={"chat_id": -1001, "text": "Resuelta"}
+    )
+    assert text.status_code == 200
+    messages = client.get("/telegram/messages").json()
+    assert [m["text"] for m in messages] == ["Resuelta", "<b>Enlace caído</b>"]
+    assert messages[1]["photo_bytes"] == len(png)
+    assert messages[0]["chat_id"] == "-1001"
+    photo = client.get(f"/telegram/messages/{messages[1]['message_id']}/photo")
+    assert photo.content == png
+    assert photo.headers["content-type"] == "image/png"
+    not_png = client.post(
+        "/telegram/bot123:abc/sendPhoto",
+        data={"chat_id": "-1001"},
+        files={"photo": ("x.png", b"GIF89a", "image/png")},
+    )
+    assert not_png.status_code == 400
+    assert client.post("/telegram/bot1/sendMessage", json={"chat_id": 1}).status_code == 400
+    assert client.delete("/telegram/messages").status_code == 204
+    assert client.get("/telegram/messages").json() == []

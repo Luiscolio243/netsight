@@ -41,6 +41,7 @@ from netsight_common.bus import MessageBus, create_bus
 from netsight_common.bus.base import BusError, Delivery
 from netsight_common.bus.consumer import ConsumerOptions, Rejected, StreamConsumer
 from netsight_common.logs import configure_logging
+from netsight_common.metrics import Metric
 from netsight_common.observability import start_metrics_server
 from netsight_common.runtime import install_signal_handlers
 from netsight_common.schemas import AnomalyEvent, MetricBatch, Topic, decode, encode
@@ -199,7 +200,9 @@ class Detector:
             INFERENCE_SECONDS.observe(result.seconds)
             SAMPLES.labels("scored").inc(result.scored)
             SAMPLES.labels("cold").inc(result.cold)
-            for transition in result.transitions:
+            # A link going down drags its traffic down in the same poll: publish the link
+            # first, so the alerter can group that traffic under the link's alert.
+            for transition in sorted(result.transitions, key=_link_last):
                 await self._apply(transition, delivery)
         self._update_gauges()
         return rejected
@@ -295,6 +298,11 @@ class Detector:
             ),
         )
         ANOMALIES.labels("closed", severity).inc()
+
+
+def _link_last(tr: Transition) -> bool:
+    """Sort key: link-state transitions first, the rest in their original order."""
+    return tr.key.metric != Metric.IF_OPER_UP
 
 
 async def _wait(stop: asyncio.Event, seconds: float) -> bool:

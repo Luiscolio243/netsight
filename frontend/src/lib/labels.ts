@@ -1,4 +1,12 @@
-import type { DeviceStatus, MetricsResponse, Severity, UserOut } from "../api/types";
+import type {
+  AlertStatus,
+  Channel,
+  DeliveryOut,
+  DeviceStatus,
+  MetricsResponse,
+  Severity,
+  UserOut,
+} from "../api/types";
 
 /**
  * The dashboard speaks Spanish. Identifiers from the API (metric names, anomaly kinds,
@@ -16,6 +24,30 @@ export const SEVERITY_LABEL: Record<Severity, string> = {
   critical: "Crítica",
   warning: "Advertencia",
   info: "Informativa",
+};
+
+export const ALERT_STATUS_LABEL: Record<AlertStatus, string> = {
+  firing: "Activa",
+  resolved: "Resuelta",
+};
+
+export const CHANNEL_LABEL: Record<Channel, string> = {
+  telegram: "Telegram",
+  email: "Correo",
+};
+
+export const DELIVERY_STATUS_LABEL: Record<DeliveryOut["status"], string> = {
+  pending: "Pendiente",
+  sent: "Enviado",
+  failed: "Falló",
+  cancelled: "Cancelado",
+};
+
+export const NOTICE_KIND_LABEL: Record<DeliveryOut["kind"], string> = {
+  fired: "Aviso inicial",
+  escalated: "Subió de severidad",
+  reopened: "Volvió a dispararse",
+  resolved: "Resuelta",
 };
 
 export const ROLE_LABEL: Record<UserOut["role"], string> = {

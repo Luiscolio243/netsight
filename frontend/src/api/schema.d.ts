@@ -313,6 +313,10 @@ export interface components {
     AlertOut: {
       /** Anomaly Id */
       anomaly_id: number | null;
+      /** Channels */
+      channels: string[];
+      /** Deliveries */
+      deliveries: components["schemas"]["DeliveryOut"][];
       /** Device */
       device: string | null;
       /**
@@ -322,8 +326,16 @@ export interface components {
       fired_at: string;
       /** Id */
       id: number;
+      /** Interface */
+      interface: string | null;
+      /** Kind */
+      kind: string | null;
       /** Message */
       message: string;
+      /** Metric */
+      metric: string | null;
+      /** Occurrences */
+      occurrences: number;
       /** Resolved At */
       resolved_at: string | null;
       /** Rule */
@@ -380,6 +392,42 @@ export interface components {
       started_at: string;
       /** Summary */
       summary: string;
+    };
+    /**
+     * DeliveryOut
+     * @description One notice of an alert on one channel.
+     */
+    DeliveryOut: {
+      /** Attempts */
+      attempts: number;
+      /**
+       * Channel
+       * @enum {string}
+       */
+      channel: "telegram" | "email";
+      /**
+       * Created At
+       * Format: date-time
+       */
+      created_at: string;
+      /** Error */
+      error: string | null;
+      /** Id */
+      id: number;
+      /**
+       * Kind
+       * @enum {string}
+       */
+      kind: "fired" | "escalated" | "reopened" | "resolved";
+      /** Latency S */
+      latency_s: number | null;
+      /** Notified At */
+      notified_at: string | null;
+      /**
+       * Status
+       * @enum {string}
+       */
+      status: "pending" | "sent" | "failed" | "cancelled";
     };
     /** DeviceDetail */
     DeviceDetail: {

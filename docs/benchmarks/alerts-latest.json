@@ -1,0 +1,585 @@
+{
+  "environment": {
+    "date": "2026-12-24T07:51:25+00:00",
+    "commit": "5dd1ada",
+    "host_os": "Windows-11-10.0.26300-SP0",
+    "host_cpu": "Intel64 Family 6 Model 154 Stepping 3, GenuineIntel",
+    "host_logical_cpus": 16
+  },
+  "parameters": {
+    "faults": 20,
+    "stagger_s": 20.0,
+    "duration_s": 120.0,
+    "channels": "Mailpit (SMTP) and the simulator's Telegram stand-in, same host"
+  },
+  "faults_measured": 20,
+  "missing": 0,
+  "failed_notices": 0,
+  "alert_latency": {
+    "definition": "sample that opened the anomaly enters the bus -> channel accepts",
+    "all": {
+      "n": 40,
+      "p50_s": 0.197,
+      "p95_s": 0.244,
+      "max_s": 0.35
+    },
+    "email": {
+      "n": 20,
+      "p50_s": 0.197,
+      "p95_s": 0.245,
+      "max_s": 0.35
+    },
+    "telegram": {
+      "n": 20,
+      "p50_s": 0.182,
+      "p95_s": 0.244,
+      "max_s": 0.295
+    }
+  },
+  "detection_s": {
+    "definition": "fault start in the simulator -> detector stores the anomaly",
+    "n": 20,
+    "p50_s": 23.489,
+    "p95_s": 28.338,
+    "max_s": 29.837
+  },
+  "time_to_page": {
+    "definition": "fault start in the simulator -> channel accepts (reported only)",
+    "email": {
+      "n": 20,
+      "p50_s": 23.67,
+      "p95_s": 28.527,
+      "max_s": 30.005
+    },
+    "telegram": {
+      "n": 20,
+      "p50_s": 23.666,
+      "p95_s": 28.562,
+      "max_s": 30.036
+    }
+  },
+  "budget_p95_s": 5.0,
+  "meets_budget": true,
+  "faults": [
+    {
+      "device": "core-rtr-01",
+      "interface": "Te0/0/1",
+      "notices": [
+        {
+          "channel": "email",
+          "status": "sent",
+          "attempts": 1,
+          "error": null,
+          "latency_s": 0.34979,
+          "notified_at": 1798098313.99379,
+          "anomaly_started_at": 1798098313.611055,
+          "anomaly_detected_at": 1798098313.651238
+        },
+        {
+          "channel": "telegram",
+          "status": "sent",
+          "attempts": 1,
+          "error": null,
+          "latency_s": 0.295422,
+          "notified_at": 1798098313.939422,
+          "anomaly_started_at": 1798098313.611055,
+          "anomaly_detected_at": 1798098313.651238
+        }
+      ]
+    },
+    {
+      "device": "edge-rtr-02",
+      "interface": "Te0/0/1",
+      "notices": [
+        {
+          "channel": "email",
+          "status": "sent",
+          "attempts": 1,
+          "error": null,
+          "latency_s": 0.215969,
+          "notified_at": 1798098325.191969,
+          "anomaly_started_at": 1798098324.950389,
+          "anomaly_detected_at": 1798098324.980363
+        },
+        {
+          "channel": "telegram",
+          "status": "sent",
+          "attempts": 1,
+          "error": null,
+          "latency_s": 0.173197,
+          "notified_at": 1798098325.149197,
+          "anomaly_started_at": 1798098324.950389,
+          "anomaly_detected_at": 1798098324.980363
+        }
+      ]
+    },
+    {
+      "device": "dist-sw-03",
+      "interface": "Gi1/0/2",
+      "notices": [
+        {
+          "channel": "email",
+          "status": "sent",
+          "attempts": 1,
+          "error": null,
+          "latency_s": 0.213635,
+          "notified_at": 1798098352.613635,
+          "anomaly_started_at": 1798098352.376244,
+          "anomaly_detected_at": 1798098352.403127
+        },
+        {
+          "channel": "telegram",
+          "status": "sent",
+          "attempts": 1,
+          "error": null,
+          "latency_s": 0.172367,
+          "notified_at": 1798098352.572367,
+          "anomaly_started_at": 1798098352.376244,
+          "anomaly_detected_at": 1798098352.403127
+        }
+      ]
+    },
+    {
+      "device": "access-sw-04",
+      "interface": "Gi1/0/1",
+      "notices": [
+        {
+          "channel": "email",
+          "status": "sent",
+          "attempts": 1,
+          "error": null,
+          "latency_s": 0.19742,
+          "notified_at": 1798098369.85442,
+          "anomaly_started_at": 1798098369.636724,
+          "anomaly_detected_at": 1798098369.660209
+        },
+        {
+          "channel": "telegram",
+          "status": "sent",
+          "attempts": 1,
+          "error": null,
+          "latency_s": 0.157702,
+          "notified_at": 1798098369.814702,
+          "anomaly_started_at": 1798098369.636724,
+          "anomaly_detected_at": 1798098369.660209
+        }
+      ]
+    },
+    {
+      "device": "core-rtr-05",
+      "interface": "Te0/0/1",
+      "notices": [
+        {
+          "channel": "email",
+          "status": "sent",
+          "attempts": 1,
+          "error": null,
+          "latency_s": 0.201711,
+          "notified_at": 1798098394.883711,
+          "anomaly_started_at": 1798098394.652319,
+          "anomaly_detected_at": 1798098394.685139
+        },
+        {
+          "channel": "telegram",
+          "status": "sent",
+          "attempts": 1,
+          "error": null,
+          "latency_s": 0.158329,
+          "notified_at": 1798098394.840329,
+          "anomaly_started_at": 1798098394.652319,
+          "anomaly_detected_at": 1798098394.685139
+        }
+      ]
+    },
+    {
+      "device": "edge-rtr-06",
+      "interface": "Te0/0/1",
+      "notices": [
+        {
+          "channel": "email",
+          "status": "sent",
+          "attempts": 1,
+          "error": null,
+          "latency_s": 0.199064,
+          "notified_at": 1798098410.825064,
+          "anomaly_started_at": 1798098410.577309,
+          "anomaly_detected_at": 1798098410.629049
+        },
+        {
+          "channel": "telegram",
+          "status": "sent",
+          "attempts": 1,
+          "error": null,
+          "latency_s": 0.152385,
+          "notified_at": 1798098410.778385,
+          "anomaly_started_at": 1798098410.577309,
+          "anomaly_detected_at": 1798098410.629049
+        }
+      ]
+    },
+    {
+      "device": "dist-sw-07",
+      "interface": "Gi1/0/1",
+      "notices": [
+        {
+          "channel": "email",
+          "status": "sent",
+          "attempts": 1,
+          "error": null,
+          "latency_s": 0.202699,
+          "notified_at": 1798098425.900699,
+          "anomaly_started_at": 1798098425.678942,
+          "anomaly_detected_at": 1798098425.702191
+        },
+        {
+          "channel": "telegram",
+          "status": "sent",
+          "attempts": 1,
+          "error": null,
+          "latency_s": 0.227081,
+          "notified_at": 1798098425.925081,
+          "anomaly_started_at": 1798098425.678942,
+          "anomaly_detected_at": 1798098425.702191
+        }
+      ]
+    },
+    {
+      "device": "access-sw-08",
+      "interface": "Gi1/0/1",
+      "notices": [
+        {
+          "channel": "email",
+          "status": "sent",
+          "attempts": 1,
+          "error": null,
+          "latency_s": 0.239194,
+          "notified_at": 1798098441.923194,
+          "anomaly_started_at": 1798098441.658136,
+          "anomaly_detected_at": 1798098441.688457
+        },
+        {
+          "channel": "telegram",
+          "status": "sent",
+          "attempts": 1,
+          "error": null,
+          "latency_s": 0.185454,
+          "notified_at": 1798098441.869454,
+          "anomaly_started_at": 1798098441.658136,
+          "anomaly_detected_at": 1798098441.688457
+        }
+      ]
+    },
+    {
+      "device": "core-rtr-09",
+      "interface": "Te0/0/1",
+      "notices": [
+        {
+          "channel": "email",
+          "status": "sent",
+          "attempts": 1,
+          "error": null,
+          "latency_s": 0.20901,
+          "notified_at": 1798098464.58301,
+          "anomaly_started_at": 1798098464.346945,
+          "anomaly_detected_at": 1798098464.379786
+        },
+        {
+          "channel": "telegram",
+          "status": "sent",
+          "attempts": 1,
+          "error": null,
+          "latency_s": 0.164484,
+          "notified_at": 1798098464.538484,
+          "anomaly_started_at": 1798098464.346945,
+          "anomaly_detected_at": 1798098464.379786
+        }
+      ]
+    },
+    {
+      "device": "edge-rtr-10",
+      "interface": "Te0/0/1",
+      "notices": [
+        {
+          "channel": "email",
+          "status": "sent",
+          "attempts": 1,
+          "error": null,
+          "latency_s": 0.147733,
+          "notified_at": 1798098492.277733,
+          "anomaly_started_at": 1798098492.105634,
+          "anomaly_detected_at": 1798098492.133679
+        },
+        {
+          "channel": "telegram",
+          "status": "sent",
+          "attempts": 1,
+          "error": null,
+          "latency_s": 0.179059,
+          "notified_at": 1798098492.309059,
+          "anomaly_started_at": 1798098492.105634,
+          "anomaly_detected_at": 1798098492.133679
+        }
+      ]
+    },
+    {
+      "device": "core-rtr-01",
+      "interface": "Te0/0/3",
+      "notices": [
+        {
+          "channel": "email",
+          "status": "sent",
+          "attempts": 1,
+          "error": null,
+          "latency_s": 0.186006,
+          "notified_at": 1798098508.804006,
+          "anomaly_started_at": 1798098508.593682,
+          "anomaly_detected_at": 1798098508.623061
+        },
+        {
+          "channel": "telegram",
+          "status": "sent",
+          "attempts": 1,
+          "error": null,
+          "latency_s": 0.145861,
+          "notified_at": 1798098508.763861,
+          "anomaly_started_at": 1798098508.593682,
+          "anomaly_detected_at": 1798098508.623061
+        }
+      ]
+    },
+    {
+      "device": "edge-rtr-02",
+      "interface": "Te0/0/2",
+      "notices": [
+        {
+          "channel": "email",
+          "status": "sent",
+          "attempts": 1,
+          "error": null,
+          "latency_s": 0.196156,
+          "notified_at": 1798098535.158156,
+          "anomaly_started_at": 1798098534.932358,
+          "anomaly_detected_at": 1798098534.96739
+        },
+        {
+          "channel": "telegram",
+          "status": "sent",
+          "attempts": 1,
+          "error": null,
+          "latency_s": 0.230881,
+          "notified_at": 1798098535.192881,
+          "anomaly_started_at": 1798098534.932358,
+          "anomaly_detected_at": 1798098534.96739
+        }
+      ]
+    },
+    {
+      "device": "access-sw-04",
+      "interface": "Gi1/0/2",
+      "notices": [
+        {
+          "channel": "email",
+          "status": "sent",
+          "attempts": 1,
+          "error": null,
+          "latency_s": 0.197022,
+          "notified_at": 1798098549.845022,
+          "anomaly_started_at": 1798098549.621095,
+          "anomaly_detected_at": 1798098549.653912
+        },
+        {
+          "channel": "telegram",
+          "status": "sent",
+          "attempts": 1,
+          "error": null,
+          "latency_s": 0.241456,
+          "notified_at": 1798098549.889456,
+          "anomaly_started_at": 1798098549.621095,
+          "anomaly_detected_at": 1798098549.653912
+        }
+      ]
+    },
+    {
+      "device": "core-rtr-05",
+      "interface": "Te0/0/2",
+      "notices": [
+        {
+          "channel": "email",
+          "status": "sent",
+          "attempts": 1,
+          "error": null,
+          "latency_s": 0.193727,
+          "notified_at": 1798098574.861727,
+          "anomaly_started_at": 1798098574.636211,
+          "anomaly_detected_at": 1798098574.671728
+        },
+        {
+          "channel": "telegram",
+          "status": "sent",
+          "attempts": 1,
+          "error": null,
+          "latency_s": 0.224527,
+          "notified_at": 1798098574.892527,
+          "anomaly_started_at": 1798098574.636211,
+          "anomaly_detected_at": 1798098574.671728
+        }
+      ]
+    },
+    {
+      "device": "edge-rtr-06",
+      "interface": "Te0/0/2",
+      "notices": [
+        {
+          "channel": "email",
+          "status": "sent",
+          "attempts": 1,
+          "error": null,
+          "latency_s": 0.169735,
+          "notified_at": 1798098590.756735,
+          "anomaly_started_at": 1798098590.562954,
+          "anomaly_detected_at": 1798098590.590155
+        },
+        {
+          "channel": "telegram",
+          "status": "sent",
+          "attempts": 1,
+          "error": null,
+          "latency_s": 0.20213,
+          "notified_at": 1798098590.78913,
+          "anomaly_started_at": 1798098590.562954,
+          "anomaly_detected_at": 1798098590.590155
+        }
+      ]
+    },
+    {
+      "device": "dist-sw-07",
+      "interface": "Gi1/0/2",
+      "notices": [
+        {
+          "channel": "email",
+          "status": "sent",
+          "attempts": 1,
+          "error": null,
+          "latency_s": 0.186611,
+          "notified_at": 1798098605.872611,
+          "anomaly_started_at": 1798098605.663541,
+          "anomaly_detected_at": 1798098605.688964
+        },
+        {
+          "channel": "telegram",
+          "status": "sent",
+          "attempts": 1,
+          "error": null,
+          "latency_s": 0.222712,
+          "notified_at": 1798098605.908712,
+          "anomaly_started_at": 1798098605.663541,
+          "anomaly_detected_at": 1798098605.688964
+        }
+      ]
+    },
+    {
+      "device": "access-sw-08",
+      "interface": "Gi1/0/3",
+      "notices": [
+        {
+          "channel": "email",
+          "status": "sent",
+          "attempts": 1,
+          "error": null,
+          "latency_s": 0.171681,
+          "notified_at": 1798098636.836681,
+          "anomaly_started_at": 1798098636.642788,
+          "anomaly_detected_at": 1798098636.668501
+        },
+        {
+          "channel": "telegram",
+          "status": "sent",
+          "attempts": 1,
+          "error": null,
+          "latency_s": 0.202979,
+          "notified_at": 1798098636.867979,
+          "anomaly_started_at": 1798098636.642788,
+          "anomaly_detected_at": 1798098636.668501
+        }
+      ]
+    },
+    {
+      "device": "core-rtr-09",
+      "interface": "Te0/0/2",
+      "notices": [
+        {
+          "channel": "email",
+          "status": "sent",
+          "attempts": 1,
+          "error": null,
+          "latency_s": 0.190571,
+          "notified_at": 1798098644.546571,
+          "anomaly_started_at": 1798098644.331471,
+          "anomaly_detected_at": 1798098644.359039
+        },
+        {
+          "channel": "telegram",
+          "status": "sent",
+          "attempts": 1,
+          "error": null,
+          "latency_s": 0.1504,
+          "notified_at": 1798098644.5064,
+          "anomaly_started_at": 1798098644.331471,
+          "anomaly_detected_at": 1798098644.359039
+        }
+      ]
+    },
+    {
+      "device": "edge-rtr-10",
+      "interface": "Te0/0/2",
+      "notices": [
+        {
+          "channel": "email",
+          "status": "sent",
+          "attempts": 1,
+          "error": null,
+          "latency_s": 0.174144,
+          "notified_at": 1798098672.290144,
+          "anomaly_started_at": 1798098672.09106,
+          "anomaly_detected_at": 1798098672.118961
+        },
+        {
+          "channel": "telegram",
+          "status": "sent",
+          "attempts": 1,
+          "error": null,
+          "latency_s": 0.204746,
+          "notified_at": 1798098672.320746,
+          "anomaly_started_at": 1798098672.09106,
+          "anomaly_detected_at": 1798098672.118961
+        }
+      ]
+    },
+    {
+      "device": "edge-rtr-02",
+      "interface": "Te0/0/3",
+      "notices": [
+        {
+          "channel": "email",
+          "status": "sent",
+          "attempts": 1,
+          "error": null,
+          "latency_s": 0.199562,
+          "notified_at": 1798098685.147562,
+          "anomaly_started_at": 1798098684.920634,
+          "anomaly_detected_at": 1798098684.957632
+        },
+        {
+          "channel": "telegram",
+          "status": "sent",
+          "attempts": 1,
+          "error": null,
+          "latency_s": 0.160413,
+          "notified_at": 1798098685.108413,
+          "anomaly_started_at": 1798098684.920634,
+          "anomaly_detected_at": 1798098684.957632
+        }
+      ]
+    }
+  ]
+}

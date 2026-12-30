@@ -12,8 +12,22 @@ from sqlalchemy import and_, or_, select, tuple_
 
 from netsight_backend.api.deps import CurrentUser, Session
 from netsight_backend.api.pagination import decode_cursor, encode_cursor
-from netsight_backend.api.schemas import AlertOut, AnomalyOut, Page, Severity, SyslogOut
-from netsight_backend.db.models import Alert, Anomaly, Device, Interface, SyslogEvent
+from netsight_backend.api.schemas import (
+    AlertOut,
+    AnomalyOut,
+    DeliveryOut,
+    Page,
+    Severity,
+    SyslogOut,
+)
+from netsight_backend.db.models import (
+    Alert,
+    Anomaly,
+    Device,
+    Interface,
+    Notification,
+    SyslogEvent,
+)
 
 router = APIRouter(tags=["events"])
 
@@ -101,8 +115,10 @@ async def list_alerts(
     limit: Limit = 100,
     cursor: str | None = None,
 ) -> Page[AlertOut]:
-    query = select(Alert, Device.name.label("device")).outerjoin(
-        Device, Device.id == Alert.device_id
+    query = (
+        select(Alert, Device.name.label("device"), Interface.name.label("interface"))
+        .outerjoin(Device, Device.id == Alert.device_id)
+        .outerjoin(Interface, Interface.id == Alert.interface_id)
     )
     if device is not None:
         query = query.where(Device.name == device)
@@ -118,25 +134,59 @@ async def list_alerts(
         c_ts, c_id = decode_cursor(cursor, (datetime, int))
         query = query.where(tuple_(Alert.fired_at, Alert.id) < tuple_(c_ts, c_id))
     query = query.order_by(Alert.fired_at.desc(), Alert.id.desc()).limit(limit + 1)
-    rows = (await session.execute(query)).all()
+    fetched = (await session.execute(query)).all()
+    rows = fetched[:limit]
+    deliveries: dict[int, list[DeliveryOut]] = {a.id: [] for a, _, _ in rows}
+    if deliveries:
+        notices = await session.scalars(
+            select(Notification)
+            .where(Notification.alert_id.in_(deliveries))
+            .order_by(Notification.alert_id, Notification.id)
+        )
+        for n in notices:
+            latency = None
+            if n.notified_at is not None and n.sample_ingested_at is not None:
+                latency = round((n.notified_at - n.sample_ingested_at).total_seconds(), 3)
+            deliveries[n.alert_id].append(
+                DeliveryOut.model_validate(
+                    {
+                        "id": n.id,
+                        "kind": n.kind,
+                        "channel": n.channel,
+                        "status": n.status,
+                        "attempts": n.attempts,
+                        "created_at": n.created_at,
+                        "notified_at": n.notified_at,
+                        "latency_s": latency,
+                        "error": n.error,
+                    }
+                )
+            )
     items = [
         AlertOut.model_validate(
             {
                 "id": a.id,
                 "anomaly_id": a.anomaly_id,
                 "device": device_name,
+                "interface": interface_name,
+                "metric": a.metric,
+                "kind": a.kind,
                 "rule": a.rule,
                 "severity": a.severity,
                 "status": a.status,
                 "title": a.title,
                 "message": a.message,
+                "occurrences": a.occurrences,
+                "channels": a.channels,
                 "fired_at": a.fired_at,
                 "resolved_at": a.resolved_at,
+                "deliveries": deliveries[a.id],
             }
         )
-        for a, device_name in rows[:limit]
+        for a, device_name, interface_name in rows
     ]
-    next_cursor = encode_cursor(items[-1].fired_at, items[-1].id) if len(rows) > limit else None
+    more = len(fetched) > limit
+    next_cursor = encode_cursor(items[-1].fired_at, items[-1].id) if more else None
     return Page[AlertOut](items=items, next_cursor=next_cursor)
 
 

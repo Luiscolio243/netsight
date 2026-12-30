@@ -1,6 +1,6 @@
 # ADR-0013: Detector en línea: un modelo entrenado, estado por serie y líneas base diarias
 
-- **Estado:** Aceptado
+- **Estado:** Aceptado; el ADR-0015 cambia cómo se promedia cada intervalo de la línea base
 - **Fecha:** 2026-12-23
 
 ## Contexto
@@ -35,7 +35,8 @@ cada serie y cómo se mantienen al día las líneas base.
   del dueño, 2026-12-23). Le ganó al Isolation Forest, el modelo principal del plan, en
   el set de prueba congelado: F1 0.955 contra 0.870, 12 contra 38 eventos de falsa
   alarma, y marcó cada degradación mientras ocurría. El bosque sigue disponible y
-  evaluado.
+  evaluado. (Con la línea base del ADR-0015 la ventaja se mantiene: 0.955 contra 0.888 y
+  12 contra 32.)
 - **Líneas base.** Al arrancar, el worker lee tres días de historia por serie de la base
   (agregados de 5 minutos y muestras crudas del último día), ajusta las líneas base STL
   al momento *actual* y llena la ventana de features de cada serie (241 muestras). Una

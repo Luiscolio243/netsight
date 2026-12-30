@@ -1,6 +1,6 @@
 # ADR-0005: Un solo agente de borde con recolectores enchufables; tasas calculadas en el borde
 
-- **Estado:** Aceptado
+- **Estado:** Aceptado; el ADR-0015 precisa con qué reloj se mide cada tasa
 - **Fecha:** 2026-12-18
 
 ## Contexto
@@ -19,7 +19,7 @@ contemplando el desbordamiento del contador y los reinicios del equipo.
   entorno, nunca del YAML.
 - El agente guarda el contador anterior de cada interfaz y publica **tasas**; detecta los
   desbordamientos y reinicios con `sysUpTime` y descarta ese intervalo en vez de emitir
-  un pico falso.
+  un pico falso. El intervalo de cada tasa también sale de `sysUpTime` (ADR-0015).
 - Un búfer en memoria acotado absorbe caídas cortas del bus; las muestras descartadas se
   cuentan y se exportan como métrica.
 - El agente depende solo de `netsight_common` (sin FastAPI, SQLAlchemy ni librerías de

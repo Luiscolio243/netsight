@@ -9,6 +9,7 @@ from pydantic import BaseModel, Field
 
 from netsight_collectors.simulator.faults import UnknownDeviceError
 from netsight_collectors.simulator.runtime import Simulator
+from netsight_collectors.simulator.telegram import FakeTelegram, create_router
 from netsight_common.synth import Fault, FaultKind
 
 MAX_HISTORY_S = 31 * 86_400.0
@@ -50,6 +51,7 @@ def create_app(sim: Simulator) -> FastAPI:
         version="0.1.0",
         description="Virtual network devices with injectable faults (development only).",
     )
+    app.include_router(create_router(FakeTelegram()))
 
     @app.get("/healthz")
     async def healthz() -> dict[str, str]:

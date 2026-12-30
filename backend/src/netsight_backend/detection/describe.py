@@ -17,7 +17,8 @@ KIND_LINK = "link_state"
 KIND_HIGH = "above_normal"
 KIND_LOW = "below_normal"
 
-_LABEL = {
+METRIC_LABELS = {
+    "if_oper_up": "Estado del enlace",
     "if_in_bps": "Tráfico de entrada",
     "if_out_bps": "Tráfico de salida",
     "if_in_errors_ps": "Errores de entrada",
@@ -71,7 +72,7 @@ def summary(key: SeriesKey, value: float, expected: float) -> str:
         state = "caído" if value < 0.5 else "intermitente"
         name = f" {key.interface}" if key.interface else ""
         return f"Enlace{name} {state}: su estado cambió de forma anómala"
-    label = _LABEL.get(key.metric, key.metric)
+    label = METRIC_LABELS.get(key.metric, key.metric)
     direction = "por encima" if value >= expected else "por debajo"
     return (
         f"{label}{where} {direction} de lo normal: {format_value(key.metric, value)} "

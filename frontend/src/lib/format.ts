@@ -77,3 +77,12 @@ export function formatDateTime(value: string | number): string {
   const at = (type: Intl.DateTimeFormatPartTypes) => part.get(type) ?? "";
   return `${at("day")} ${at("month")} ${at("hour")}:${at("minute")}:${at("second")}`;
 }
+
+const SECONDS = new Intl.NumberFormat(LOCALE, { maximumFractionDigits: 1 });
+
+/** Latency of a notice: "1.3 s" under a minute, "2 min" above. */
+export function formatLatency(seconds: number | null): string {
+  if (seconds === null) return "–";
+  if (seconds < 60) return `${SECONDS.format(seconds)} s`;
+  return formatDuration(seconds);
+}

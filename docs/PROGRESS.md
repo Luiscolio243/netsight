@@ -99,6 +99,7 @@ Pendiente del dueño:
 | Latencia de la API, peticiones del dashboard (p95, secuencial, local) | reportar | 15–19 ms en listas y detalle; métricas 26–60 ms según el rango (1 h crudo 31 ms, 7 d de 5 minutos 60 ms) ([detalle](benchmarks/README.md#api-y-feed-en-vivo-fase-2-local)) | Fase 2, `make bench-api` |
 | Retraso del envío en vivo, entrada a Redis → cliente WebSocket | reportar | p50 2.1 ms · p95 4.4 ms (10 dispositivos, 60 s); 2–4 ms a través de nginx | Benchmark e integración de la Fase 2 |
 | Bundle del dashboard (gzip) | reportar | 99 kB al inicio (login, vista general) + 174 kB de la página de dispositivo con ECharts, cargada bajo demanda | Build de la Fase 2 |
+| Caída del `writer` tolerada sin perder métricas (Redis de 512 MB) | documentar | 41 h con 10 dispositivos simulados; 1 h 40 min a 50,000 métricas/min ([detalle](benchmarks/README.md#caída-tolerada-del-writer-local)) | `make bench-bus`, 2026-12-30 |
 | Cobertura de pruebas | ≥ 70 % en `backend/` y `ml/` | Fase 3: backend 96 %, ml 97 %, total 94 % (281 pruebas de Python en CI); frontend igual que en la Fase 2 (97.6 % de sentencias, 80 pruebas); 10 pruebas de integración con compose. Fase 2: backend 97 %, 214 pruebas | Fases 2–3 |
 | Tamaño de la imagen del backend | reportar | 675 MB (286 MB antes del stack de ML) | Build de la Fase 3 |
 
@@ -335,3 +336,30 @@ Pendiente / limitaciones conocidas:
   también se pasaron a español, y `make evaluate` se volvió a correr para regenerarlos:
   todos los números de calidad salieron idénticos; solo cambiaron los tiempos (la
   latencia de inferencia dio p95 13.7 ms con el equipo cargado, contra 10.4 ms antes).
+
+### 2026-12-30 — Corrección: Redis se llenaba antes de llegar a su tope
+
+Rama `fix/tope-memoria-redis`, a partir de `main`.
+
+- **Problema:** `metrics.v1` tenía un tope de 500,000 mensajes, que no cabe en los 512 MB de
+  Redis. El stack local iba en 134 mil mensajes y 301 MB, y se habría llenado en unas 20 a
+  26 horas más encendido. La falla se reprodujo en un Redis desechable: al llenarse
+  rechazaba todos los temas y no se recuperaba, ni con los consumidores al día.
+- **Corrección** (enmienda al ADR-0001): presupuesto de memoria por tema, configurable en
+  `.env`; con Redis lleno el productor borra solo lo ya procesado y reintenta; un
+  consumidor puede arrancar con Redis lleno.
+- **Avisos:** `redis_exporter` y cinco alertas en Prometheus, con pruebas de `promtool`
+  (`make test-rules`, también en el CI) y tres paneles en el dashboard del pipeline.
+- **Pruebas:** 8 contra un Redis real de 8 MB (`NETSIGHT_TEST_SMALL_REDIS_URL`); con el
+  código anterior fallan 7. La octava cubre una caída corta, que ya funcionaba.
+- **Verificado en un stack aislado:** dos caídas del `writer` y dos episodios de Redis lleno,
+  sin huecos en la base ni mensajes descartados por el agente.
+
+Pendiente / limitaciones conocidas:
+
+- El stack local del dueño sigue con el código anterior. Al actualizarlo con `make up`,
+  `metrics.v1` se recorta por lo más viejo si pasa de 320 MiB.
+- Los avisos se ven en Prometheus y Grafana; no hay Alertmanager que los mande.
+- Si el bus falla justo cuando el detector publica una anomalía, la anomalía queda en la
+  base pero su evento se pierde (decisión del ADR-0013). Con la Fase 4, esa anomalía no
+  generaría alerta.

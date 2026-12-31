@@ -69,6 +69,28 @@ Cómo leer los números:
 
 Reporte crudo: [`ingest-latest.json`](ingest-latest.json).
 
+## Caída tolerada del writer (local)
+
+`make bench-bus` (script: [`scripts/bench_bus.py`](../../scripts/bench_bus.py)) mide cuánto
+puede estar detenido el `writer` antes de que se pierdan métricas (ADR-0001). Crea un Redis
+desechable con los 512 MB del compose, publica con el bus real sin que nadie lea y se
+detiene cuando el stream borra su primer mensaje. Lo que cupo, dividido entre los mensajes
+por minuto de cada escenario, es la caída tolerada. No usa el stack que esté corriendo.
+
+Resultados del 2026-12-30, con el presupuesto por defecto de 320 MiB para `metrics.v1`:
+
+| Escenario | Mensajes/min | Bytes por mensaje | Mensajes que caben | Caída tolerada | Memoria de Redis |
+|---|---:|---:|---:|---:|---:|
+| 10 dispositivos simulados (sondeo SNMP cada 15 s, sonda cada 10 s) | 100 | 1,235 | 271,652 | 45 h | 69.5 % |
+| 50,000 métricas/min, lotes de 42 muestras | 1,190 | 2,816 | 119,152 | **1 h 40 min** | 68.8 % |
+
+El tiempo es un cálculo a partir de la capacidad medida; el benchmark no espera 45 horas.
+En el stack de compose los mensajes reales del agente ocupan un poco más (1,357 bytes en
+promedio, sobre 654 mensajes en vivo), así que con 10 dispositivos el margen real es de unas
+**41 h**. Esa es la cifra que usa el resto de la documentación.
+
+Reporte crudo: [`bus-latest.json`](bus-latest.json).
+
 ## API y feed en vivo (Fase 2, local)
 
 `make bench-api` (script: [`scripts/bench_api.py`](../../scripts/bench_api.py)) mide la

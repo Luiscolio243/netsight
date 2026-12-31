@@ -152,7 +152,9 @@ class MessageBus(Protocol):
 
 - **Semántica:** al menos una vez. Los consumidores son idempotentes (upserts en la base
   por `(series_id, ts)`; eventos de anomalía y de alerta por id de evento).
-- **Implementación con Redis:** `XADD ... MAXLEN ~ N` (memoria acotada),
+- **Implementación con Redis:** `XADD ... MAXLEN ~ N`, con N calculado a partir de un
+  presupuesto de memoria por tema (ADR-0001: el `writer` puede estar detenido 41 h con la
+  flota simulada y 1 h 40 min a 50,000 métricas/min sin perder datos),
   `XREADGROUP BLOCK`, `XACK`, `XAUTOCLAIM` para recuperar mensajes de consumidores caídos,
   y un stream de mensajes muertos después de N entregas. El retraso de cada consumidor se
   exporta a Prometheus.

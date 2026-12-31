@@ -92,6 +92,31 @@
       "datasource": {"type": "prometheus", "uid": "prometheus"},
       "targets": [{"refId": "A", "expr": "netsight_sim_active_faults", "legendFormat": "active faults"}],
       "fieldConfig": {"defaults": {"unit": "short", "decimals": 0}}
+    },
+    {
+      "id": 12, "type": "timeseries", "title": "Redis memory",
+      "gridPos": {"x": 0, "y": 27, "w": 9, "h": 7},
+      "datasource": {"type": "prometheus", "uid": "prometheus"},
+      "targets": [
+        {"refId": "A", "expr": "redis_memory_used_bytes", "legendFormat": "used"},
+        {"refId": "B", "expr": "redis_memory_max_bytes", "legendFormat": "limit"}
+      ],
+      "fieldConfig": {"defaults": {"unit": "bytes", "min": 0}}
+    },
+    {
+      "id": 13, "type": "timeseries", "title": "Consumer backlog (share of the stream's capacity)",
+      "gridPos": {"x": 9, "y": 27, "w": 9, "h": 7},
+      "datasource": {"type": "prometheus", "uid": "prometheus"},
+      "targets": [{"refId": "A", "expr": "netsight:bus_consumer_backlog:ratio", "legendFormat": "{{stream}} {{group}}"}],
+      "fieldConfig": {"defaults": {"unit": "percentunit", "min": 0}}
+    },
+    {
+      "id": 14, "type": "stat", "title": "Alerts firing",
+      "gridPos": {"x": 18, "y": 27, "w": 6, "h": 7},
+      "datasource": {"type": "prometheus", "uid": "prometheus"},
+      "targets": [{"refId": "A", "expr": "sum by (alertname) (ALERTS{alertstate=\"firing\"})", "legendFormat": "{{alertname}}"}],
+      "options": {"textMode": "value_and_name"},
+      "fieldConfig": {"defaults": {"unit": "short", "decimals": 0, "noValue": "0", "color": {"mode": "fixed", "fixedColor": "red"}}}
     }
   ]
 }

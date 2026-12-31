@@ -101,6 +101,7 @@ Hace falta [uv](https://docs.astral.sh/uv/), GNU make y Node LTS.
 make install            # dependencias de todos los paquetes y hooks de pre-commit
 make check              # lint, tipos y pruebas de Python
 make test-integration   # pruebas de punta a punta contra el stack de compose
+make test-rules         # reglas de alerta de Prometheus (usa Docker)
 make evaluate           # reproduce docs/evaluation.md (~8 min)
 make help               # todos los comandos
 ```

@@ -1,0 +1,72 @@
+# Alerts for the message bus (ADR-0001). Tests: ../tests/redis_test.yml, `make test-rules`.
+# The annotations are read by the operator, so they are in Spanish.
+groups:
+  - name: redis
+    rules:
+      # Backlog of each group as a share of what its stream can hold. At 100 % the oldest
+      # messages are trimmed before the group reads them.
+      - record: netsight:bus_consumer_backlog:ratio
+        expr: >-
+          max by (stream, group) (redis_stream_group_lag)
+          / on (stream) group_left ()
+          min by (stream) (
+            label_replace(netsight_bus_capacity_messages, "stream", "$1", "topic", "(.+)")
+          )
+
+      # With every stream at its budget Redis sits near 80 %, so this is something else.
+      - alert: RedisMemoryHigh
+        expr: redis_memory_used_bytes / (redis_memory_max_bytes > 0) > 0.85
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Redis usa el {{ $value | humanizePercentage }} de su memoria"
+          description: >-
+            Si llega al 100 % rechaza escrituras y la ingesta se detiene. Revisa que la suma
+            de BUS_BUDGET_*_MB no pase del 75 % de REDIS_MAXMEMORY_MB.
+
+      - alert: RedisWritesRefused
+        expr: sum by (topic) (increase(netsight_bus_refused_total[5m])) > 0
+        labels:
+          severity: critical
+        annotations:
+          summary: "Redis está lleno y rechaza mensajes de {{ $labels.topic }}"
+          description: >-
+            El agente guarda en su búfer lo que no pudo publicar; cuando el búfer se llena
+            descarta lo más viejo. Revisa qué consumidor está detenido o sube
+            REDIS_MAXMEMORY_MB.
+
+      - alert: BusConsumerBehind
+        expr: netsight:bus_consumer_backlog:ratio > 0.5
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: >-
+            {{ $labels.group }} está atrasado en {{ $labels.stream }}: usó el
+            {{ $value | humanizePercentage }} del margen
+          description: >-
+            Al llegar al 100 % se pierden los mensajes más viejos sin procesar. Revisa que
+            el servicio {{ $labels.group }} esté corriendo.
+
+      - alert: BusConsumerLosingData
+        expr: netsight:bus_consumer_backlog:ratio > 0.9
+        for: 1m
+        labels:
+          severity: critical
+        annotations:
+          summary: "{{ $labels.group }} está perdiendo mensajes de {{ $labels.stream }}"
+          description: >-
+            El stream llegó a su tope y borra lo más viejo antes de que {{ $labels.group }}
+            lo lea. Levanta el servicio; si ya no se usa, borra su grupo con XGROUP DESTROY.
+
+      - alert: RedisNotMonitored
+        expr: redis_up == 0 or up{job="redis"} == 0 or absent(up{job="redis"})
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Prometheus no recibe datos de Redis"
+          description: >-
+            Sin ellos no hay aviso si Redis se llena. Revisa los servicios redis y
+            redis-exporter.

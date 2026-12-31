@@ -37,10 +37,10 @@ async def bus(request: pytest.FixtureRequest) -> AsyncIterator[MessageBus]:
     if request.param == "memory":
         impl = InMemoryBus(maxlen=1000)
     elif request.param == "fakeredis":
-        impl = RedisStreamsBus(fakeredis.FakeAsyncRedis(), maxlen=1000)
+        impl = RedisStreamsBus(fakeredis.FakeAsyncRedis())
     else:
         assert _REAL_REDIS is not None
-        impl = RedisStreamsBus.from_url(_REAL_REDIS, maxlen=1000)
+        impl = RedisStreamsBus.from_url(_REAL_REDIS)
     yield impl
     await impl.close()
 

@@ -3,6 +3,7 @@
 
 UV ?= uv
 COMPOSE ?= docker compose
+PROMETHEUS_IMAGE ?= prom/prometheus:v3.17.0
 
 .DEFAULT_GOAL := help
 .PHONY: help install lint fmt typecheck test cov cov-backend cov-ml test-integration check \
@@ -54,6 +55,11 @@ check: lint typecheck test ## Everything CI runs before building images
 test-integration: ## End-to-end test against the docker compose stack
 	$(UV) run pytest -m compose tests/integration -v -s
 
+# Paths relative to the image's working directory: Git Bash rewrites the ones that start with /.
+test-rules: ## Check and test the Prometheus alert rules (needs Docker)
+	docker run --rm -v "$(CURDIR)/deploy/prometheus:/work:ro" --entrypoint promtool $(PROMETHEUS_IMAGE) check rules ../work/rules/redis.yml
+	docker run --rm -v "$(CURDIR)/deploy/prometheus:/work:ro" --entrypoint promtool $(PROMETHEUS_IMAGE) test rules ../work/tests/redis_test.yml
+
 up: ## Build and start the full local stack
 	$(COMPOSE) up -d --build --wait
 
@@ -71,6 +77,10 @@ ps: ## Show service status
 
 migrate: ## Apply database migrations inside the stack
 	$(COMPOSE) run --rm migrate
+
+.PHONY: test-rules bench-bus
+bench-bus: ## Measure how long the writer can be down before metrics are lost (needs Docker)
+	$(UV) run python scripts/bench_bus.py
 
 bench-ingest: ## Measure the maximum sustained ingestion rate (stack must be up)
 	$(UV) run python scripts/bench_ingest.py

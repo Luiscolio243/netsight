@@ -161,6 +161,7 @@ async def test_pipeline_metrics_are_scraped() -> None:
     assert health == {
         "writer": "up",
         "agent": "up",
+        "redis": "up",
         "simulator": "up",
         "prometheus": "up",
         "api": "up",

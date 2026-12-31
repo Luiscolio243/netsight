@@ -98,7 +98,7 @@ timeout = 120  # a hung socket or broker must fail the test, not stall CI
 testpaths = ["libs/common/tests", "collectors/tests", "backend/tests", "ml/tests"]
 markers = [
     "db: needs TimescaleDB (set NETSIGHT_TEST_DATABASE_URL)",
-    "redis: needs a real Redis server (set NETSIGHT_TEST_REDIS_URL)",
+    "redis: needs a real Redis server (set NETSIGHT_TEST_REDIS_URL, NETSIGHT_TEST_SMALL_REDIS_URL)",
     "compose: end-to-end test against the running docker compose stack",
 ]
 

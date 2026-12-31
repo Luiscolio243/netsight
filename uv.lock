@@ -832,6 +832,7 @@ source = { editable = "libs/common" }
 dependencies = [
     { name = "prometheus-client" },
     { name = "pydantic" },
+    { name = "pydantic-settings" },
     { name = "redis" },
     { name = "structlog" },
 ]
@@ -840,6 +841,7 @@ dependencies = [
 requires-dist = [
     { name = "prometheus-client", specifier = ">=0.21" },
     { name = "pydantic", specifier = ">=2.10" },
+    { name = "pydantic-settings", specifier = ">=2.6" },
     { name = "redis", specifier = ">=5.2" },
     { name = "structlog", specifier = ">=24.4" },
 ]

@@ -16,6 +16,14 @@ class BusError(Exception):
     """The broker could not complete an operation."""
 
 
+class BusFullError(BusError):
+    """The broker refused a write because its memory is full.
+
+    Nothing a consumer group still needs was dropped to make room. Some messages of the
+    call may have been accepted: publish all of them again later (at-least-once).
+    """
+
+
 @dataclass(frozen=True, slots=True)
 class Delivery:
     """A message handed to a consumer."""
@@ -35,7 +43,10 @@ class MessageBus(Protocol):
         ...
 
     async def publish_many(self, topic: str, payloads: Sequence[bytes]) -> list[str]:
-        """Append several messages in one round trip, preserving order."""
+        """Append several messages in one round trip, preserving order.
+
+        Raises :class:`BusFullError` if the broker has no memory left for them.
+        """
         ...
 
     async def ensure_group(self, topic: str, group: str, *, from_latest: bool = False) -> None:

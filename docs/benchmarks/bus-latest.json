@@ -1,0 +1,25 @@
+{
+  "date": "2026-12-31T00:13:59+00:00",
+  "redis_image": "redis:8.12.2-alpine",
+  "max_memory_mb": 512,
+  "metrics_budget_mb": 320,
+  "seconds": 64.8,
+  "results": [
+    {
+      "scenario": "10 simulated devices",
+      "messages_per_min": 100.0,
+      "messages_kept": 271652,
+      "bytes_per_message": 1235,
+      "tolerated_min": 2716.5,
+      "redis_used_pct": 69.5
+    },
+    {
+      "scenario": "50,000 metrics/min",
+      "messages_per_min": 1190.5,
+      "messages_kept": 119152,
+      "bytes_per_message": 2816,
+      "tolerated_min": 100.1,
+      "redis_used_pct": 68.8
+    }
+  ]
+}

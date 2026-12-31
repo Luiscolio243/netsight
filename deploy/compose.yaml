@@ -20,12 +20,22 @@ x-simulator-build: &simulator-build
 x-database-url: &database-url >-
   postgresql://${POSTGRES_USER:-netsight}:${POSTGRES_PASSWORD:-netsight}@timescaledb:5432/${POSTGRES_DB:-netsight}
 
+# Memory budget of each stream in MiB (ADR-0001). Every service that publishes needs the
+# same values, and their sum must stay at or below 75% of Redis' --maxmemory.
+x-bus-env: &bus-env
+  NETSIGHT_BUS_URL: redis://redis:6379/0
+  NETSIGHT_BUS_BUDGET_METRICS_MB: ${BUS_BUDGET_METRICS_MB:-320}
+  NETSIGHT_BUS_BUDGET_SYSLOG_MB: ${BUS_BUDGET_SYSLOG_MB:-32}
+  NETSIGHT_BUS_BUDGET_INVENTORY_MB: ${BUS_BUDGET_INVENTORY_MB:-8}
+  NETSIGHT_BUS_BUDGET_ANOMALIES_MB: ${BUS_BUDGET_ANOMALIES_MB:-8}
+  NETSIGHT_BUS_BUDGET_OTHER_MB: ${BUS_BUDGET_OTHER_MB:-4}  # each dead-letter stream
+
 x-simulation-env: &simulation-env
+  <<: *bus-env
   SIM_SEED: ${SIM_SEED:-42}
   SIM_DEVICES: ${SIM_DEVICES:-10}
   SIM_FAULTS_PER_DEVICE_PER_DAY: ${SIM_FAULTS_PER_DEVICE_PER_DAY:-6}
   SIM_FAULT_LOG: /data/faults.jsonl
-  NETSIGHT_BUS_URL: redis://redis:6379/0
   NETSIGHT_LOG_LEVEL: ${LOG_LEVEL:-INFO}
 
 x-snmp-credentials: &snmp-credentials
@@ -64,8 +74,9 @@ services:
   redis:
     image: redis:8.12.2-alpine
     # noeviction: a full Redis rejects writes (the agent buffers) instead of silently
-    # evicting stream entries.
-    command: ["redis-server", "--appendonly", "yes", "--maxmemory", "512mb",
+    # evicting whole streams. The stream budgets above keep it from filling up.
+    command: ["redis-server", "--appendonly", "yes",
+              "--maxmemory", "${REDIS_MAXMEMORY_MB:-512}mb",
               "--maxmemory-policy", "noeviction"]
     ports:
       - "127.0.0.1:${REDIS_PORT:-6380}:6379"
@@ -102,8 +113,8 @@ services:
     build: *backend-build
     command: ["netsight-writer"]
     environment:
+      <<: *bus-env
       NETSIGHT_DATABASE_URL: *database-url
-      NETSIGHT_BUS_URL: redis://redis:6379/0
       NETSIGHT_LOG_LEVEL: ${LOG_LEVEL:-INFO}
     ports:
       - "127.0.0.1:${WRITER_METRICS_PORT:-9103}:9103"  # read by `make bench-ingest`
@@ -150,8 +161,8 @@ services:
     build: *backend-build
     command: ["netsight-detector"]
     environment:
+      <<: *bus-env
       NETSIGHT_DATABASE_URL: *database-url
-      NETSIGHT_BUS_URL: redis://redis:6379/0
       NETSIGHT_LOG_LEVEL: ${LOG_LEVEL:-INFO}
       # zscore (default: best on the test set), iforest or stl; see docs/evaluation.md.
       NETSIGHT_MODEL: ${NETSIGHT_MODEL:-zscore}
@@ -228,9 +239,8 @@ services:
       dockerfile: collectors/Dockerfile
       target: agent
     environment:
-      <<: *snmp-credentials
+      <<: [*bus-env, *snmp-credentials]
       NETSIGHT_CONFIG_PATH: /etc/netsight/agent.yaml
-      NETSIGHT_BUS_URL: redis://redis:6379/0
       NETSIGHT_LOG_LEVEL: ${LOG_LEVEL:-INFO}
     volumes:
       - ./config/agent.sim.yaml:/etc/netsight/agent.yaml:ro
@@ -249,6 +259,26 @@ services:
     logging: *logging
 
   # ------------------------------------------------------------------ observability
+  # Watches Redis from outside the services that use it, so the alerts in
+  # prometheus/rules still work when a consumer is down.
+  redis-exporter:
+    image: oliver006/redis_exporter:v1.101.1-alpine
+    command:
+      - --redis.addr=redis://redis:6379
+      - --check-streams=db0=*
+      - --streams-exclude-consumer-metrics
+      - --exclude-latency-histogram-metrics
+    depends_on:
+      redis:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:9121/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+    restart: unless-stopped
+    logging: *logging
+
   prometheus:
     image: prom/prometheus:v3.17.0
     command:
@@ -258,6 +288,7 @@ services:
       - "127.0.0.1:${PROMETHEUS_PORT:-9090}:9090"
     volumes:
       - ./prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - ./prometheus/rules:/etc/prometheus/rules:ro
       - prometheus-data:/prometheus
     healthcheck:
       test: ["CMD", "wget", "-qO-", "http://127.0.0.1:9090/-/ready"]

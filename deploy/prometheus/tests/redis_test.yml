@@ -1,0 +1,137 @@
+# promtool unit tests for ../rules/redis.yml. Run them with `make test-rules`.
+rule_files:
+  - ../rules/redis.yml
+
+evaluation_interval: 15s
+
+tests:
+  - name: a healthy stack raises nothing
+    interval: 15s
+    input_series:
+      - series: 'up{job="redis"}'
+        values: "1x80"
+      - series: "redis_up"
+        values: "1x80"
+      - series: "redis_memory_used_bytes"
+        values: "360000000x80"
+      - series: "redis_memory_max_bytes"
+        values: "536870912x80"
+      - series: 'redis_stream_group_lag{db="db0",stream="metrics.v1",group="writer"}'
+        values: "12x80"
+      - series: 'netsight_bus_capacity_messages{job="agent",topic="metrics.v1"}'
+        values: "250000x80"
+      - series: 'netsight_bus_refused_total{job="agent",topic="metrics.v1"}'
+        values: "0x80"
+    alert_rule_test:
+      - {eval_time: 15m, alertname: RedisMemoryHigh}
+      - {eval_time: 15m, alertname: RedisWritesRefused}
+      - {eval_time: 15m, alertname: BusConsumerBehind}
+      - {eval_time: 15m, alertname: BusConsumerLosingData}
+      - {eval_time: 15m, alertname: RedisNotMonitored}
+
+  - name: Redis without a memory limit is not a problem of memory
+    interval: 15s
+    input_series:
+      - series: "redis_memory_used_bytes"
+        values: "360000000x80"
+      - series: "redis_memory_max_bytes"
+        values: "0x80"
+    alert_rule_test:
+      - {eval_time: 15m, alertname: RedisMemoryHigh}
+
+  - name: memory climbs, the warning comes before Redis is full
+    interval: 1m
+    input_series:
+      - series: "redis_memory_used_bytes"
+        values: "80+1x30"
+      - series: "redis_memory_max_bytes"
+        values: "100x30"
+    alert_rule_test:
+      - {eval_time: 9m, alertname: RedisMemoryHigh}
+      - eval_time: 12m  # 92 % used; above 85 % since minute 6
+        alertname: RedisMemoryHigh
+        exp_alerts:
+          - exp_labels: {severity: warning}
+            exp_annotations:
+              summary: "Redis usa el 92% de su memoria"
+              description: >-
+                Si llega al 100 % rechaza escrituras y la ingesta se detiene. Revisa que la suma
+                de BUS_BUDGET_*_MB no pase del 75 % de REDIS_MAXMEMORY_MB.
+
+  - name: a refused write is reported at once
+    interval: 15s
+    input_series:
+      - series: 'netsight_bus_refused_total{job="agent",topic="metrics.v1"}'
+        values: "0x7 40x80"
+      - series: 'netsight_bus_refused_total{job="detector",topic="metrics.v1"}'
+        values: "0x88"
+    alert_rule_test:
+      - {eval_time: 1m, alertname: RedisWritesRefused}
+      - eval_time: 3m
+        alertname: RedisWritesRefused
+        exp_alerts:
+          - exp_labels: {severity: critical, topic: metrics.v1}
+            exp_annotations:
+              summary: "Redis está lleno y rechaza mensajes de metrics.v1"
+              description: >-
+                El agente guarda en su búfer lo que no pudo publicar; cuando el búfer se llena
+                descarta lo más viejo. Revisa qué consumidor está detenido o sube
+                REDIS_MAXMEMORY_MB.
+      - {eval_time: 15m, alertname: RedisWritesRefused}  # over
+
+  - name: the writer stops, the detector keeps up
+    interval: 1m
+    input_series:
+      - series: 'redis_stream_group_lag{db="db0",stream="metrics.v1",group="writer"}'
+        values: "0+100x100"
+      - series: 'redis_stream_group_lag{db="db0",stream="metrics.v1",group="detector"}'
+        values: "0x100"
+      # The lowest capacity counts: another service may not have measured in a while.
+      - series: 'netsight_bus_capacity_messages{job="agent",topic="metrics.v1"}'
+        values: "10000x100"
+      - series: 'netsight_bus_capacity_messages{job="simulator",topic="metrics.v1"}'
+        values: "90000x100"
+    promql_expr_test:
+      - expr: netsight:bus_consumer_backlog:ratio{group="writer"}
+        eval_time: 30m
+        exp_samples:
+          - labels: 'netsight:bus_consumer_backlog:ratio{group="writer", stream="metrics.v1"}'
+            value: 0.3
+    alert_rule_test:
+      - {eval_time: 45m, alertname: BusConsumerBehind}
+      - {eval_time: 60m, alertname: BusConsumerLosingData}
+      - eval_time: 60m
+        alertname: BusConsumerBehind
+        exp_alerts:
+          - exp_labels: {severity: warning, group: writer, stream: metrics.v1}
+            exp_annotations:
+              summary: "writer está atrasado en metrics.v1: usó el 60% del margen"
+              description: >-
+                Al llegar al 100 % se pierden los mensajes más viejos sin procesar. Revisa que
+                el servicio writer esté corriendo.
+      - eval_time: 95m
+        alertname: BusConsumerLosingData
+        exp_alerts:
+          - exp_labels: {severity: critical, group: writer, stream: metrics.v1}
+            exp_annotations:
+              summary: "writer está perdiendo mensajes de metrics.v1"
+              description: >-
+                El stream llegó a su tope y borra lo más viejo antes de que writer
+                lo lea. Levanta el servicio; si ya no se usa, borra su grupo con XGROUP DESTROY.
+
+  - name: the exporter disappears
+    interval: 1m
+    input_series:
+      - series: 'up{job="redis"}'
+        values: "1x5 0x20"
+    alert_rule_test:
+      - {eval_time: 8m, alertname: RedisNotMonitored}
+      - eval_time: 15m
+        alertname: RedisNotMonitored
+        exp_alerts:
+          - exp_labels: {severity: warning, job: redis}
+            exp_annotations:
+              summary: "Prometheus no recibe datos de Redis"
+              description: >-
+                Sin ellos no hay aviso si Redis se llena. Revisa los servicios redis y
+                redis-exporter.

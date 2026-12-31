@@ -3,9 +3,11 @@
 from __future__ import annotations
 
 import asyncio
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Sequence
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
+from types import SimpleNamespace
+from typing import Any
 from zoneinfo import ZoneInfo
 
 import asyncpg
@@ -22,8 +24,9 @@ from netsight_backend.ingest.store import IngestStore
 from netsight_backend.settings import AlerterSettings
 from netsight_backend.workers import alerter as alerter_module
 from netsight_backend.workers.alerter import Alerter
+from netsight_backend.workers.detector import Detector
 from netsight_common.bus import InMemoryBus
-from netsight_common.bus.base import Delivery
+from netsight_common.bus.base import BusError, Delivery
 from netsight_common.schemas import (
     AnomalyEvent,
     MetricBatch,
@@ -33,6 +36,7 @@ from netsight_common.schemas import (
     encode,
 )
 from netsight_ml.datasets import SeriesKey
+from netsight_ml.online import Transition
 
 T0 = datetime(2026, 12, 20, 12, tzinfo=UTC)
 RULES_FILE = Path(__file__).resolve().parents[2] / "deploy" / "alerts" / "rules.yaml"
@@ -717,3 +721,233 @@ async def test_run_consumes_delivers_sweeps_and_stops(
     assert (
         await connection.fetchval("SELECT count(*) FROM notifications WHERE status = 'sent'") == 2
     )
+
+
+# ------------------------------------------------------- anomalies whose event was lost
+class BrokenBus(InMemoryBus):
+    """Refuses every write while ``down``, like a Redis that is full or gone."""
+
+    down = True
+
+    async def publish_many(self, topic: str, payloads: Sequence[bytes]) -> list[str]:
+        if self.down:
+            raise BusError("OOM command not allowed when used memory > 'maxmemory'")
+        return await super().publish_many(topic, payloads)
+
+
+def _detector_worker(store: DetectorStore, bus: InMemoryBus, clock: Clock) -> Detector:
+    def epoch() -> float:
+        return clock.now.timestamp()
+
+    scorer: Any = SimpleNamespace(model="zscore", threshold=3.6)
+    return Detector(scorer, store, bus, clock=epoch)
+
+
+async def _transition(
+    worker: Detector, kind: Any, at: datetime, *, opened_at: datetime, key: SeriesKey = LINK
+) -> None:
+    """What the detector does when its scorer opens or closes an anomaly."""
+    tr = Transition(
+        key, kind, at=at.timestamp(), opened_at=opened_at.timestamp(), value=0.0, expected=1.0,
+        rarity=6.0, peak=6.0,
+    )  # fmt: skip
+    await worker._apply(tr, Delivery("1-0", "metrics.v1", b"", 1, int(at.timestamp() * 1000)))
+
+
+GRACE, MAX_AGE = 15.0, 3600.0
+
+
+async def _recover(worker: Alerter) -> int:
+    return await worker.recover_missed(grace_s=GRACE, max_age_s=MAX_AGE)
+
+
+async def test_lost_event_is_recovered_once_and_a_late_one_is_ignored(
+    alerts: AlertStore, detector: DetectorStore, connection: asyncpg.Connection
+) -> None:
+    clock = Clock(T0)
+    email = FakeChannel("email")
+    worker = _worker(alerts, clock, email=email)
+    event = await _anomaly(detector, T0 - timedelta(seconds=20))  # detected at T0
+    # Its event may still be on the way.
+    clock.now = T0 + timedelta(seconds=GRACE - 1)
+    assert await _recover(worker) == 0
+    clock.now = T0 + timedelta(seconds=GRACE + 1)
+    assert await _recover(worker) == 1
+    assert await _drain(worker) == ["sent"]
+    # The latency of a recovered alert is counted too, from the detection.
+    row = await _one(connection, "SELECT sample_ingested_at, notified_at FROM notifications")
+    assert row["notified_at"] - row["sample_ingested_at"] == timedelta(seconds=GRACE + 1)
+    assert await _recover(worker) == 0
+    await worker.handle([_delivery(event)])
+    assert worker.queue.empty()
+    assert await connection.fetchval("SELECT occurrences FROM alerts") == 1
+    # From here on it is an alert like any other: its "closed" event resolves it.
+    closed = event.model_copy(update={"event": "closed", "ended_at": clock.now})
+    await worker.handle([_delivery(closed, 2)])
+    assert await connection.fetchval("SELECT status FROM alerts") == "resolved"
+
+
+async def test_starting_after_a_long_stop_does_not_send_old_news(
+    alerts: AlertStore, detector: DetectorStore, connection: asyncpg.Connection
+) -> None:
+    clock = Clock(T0)
+    email = FakeChannel("email")
+    worker = _worker(alerts, clock, email=email)
+
+    def errors(n: int) -> SeriesKey:
+        return SeriesKey("r1", f"Gi0/{n}", "if_in_errors_ps")
+
+    # Older than the window, still open: only in the dashboard.
+    await _anomaly(detector, T0 - timedelta(hours=2), key=errors(1))
+    # Recent but over: in the history, nobody is told.
+    over = await _anomaly(detector, T0 - timedelta(minutes=50), key=errors(2))
+    await detector.close_anomaly(
+        over.anomaly_id, ended_at=T0 - timedelta(minutes=40), score=6.0, severity="warning",
+        details={},
+    )  # fmt: skip
+    # Recent and still going on: the one the operator needs.
+    current = await _anomaly(detector, T0 - timedelta(minutes=30), key=errors(3))
+    assert await _recover(worker) == 2
+    assert await _drain(worker) == ["sent"]
+    rows = await connection.fetch("SELECT anomaly_id, status, channels FROM alerts ORDER BY id")
+    assert [(r["anomaly_id"], r["status"], r["channels"]) for r in rows] == [
+        (over.anomaly_id, "resolved", []),
+        (current.anomaly_id, "firing", ["email"]),
+    ]
+
+
+async def test_recovery_follows_the_rules_and_the_cooldown(
+    alerts: AlertStore, detector: DetectorStore, connection: asyncpg.Connection
+) -> None:
+    clock = Clock(T0)
+    email = FakeChannel("email")
+    worker = _worker(alerts, clock, email=email)
+    # Lower RTT than usual: the rules drop it, on every sweep.
+    rtt = SeriesKey("r1", None, "probe_rtt_ms")
+    await _anomaly(detector, T0 - timedelta(minutes=5), key=rtt, kind="below_normal")
+    # Seeded faults are not detections.
+    await connection.execute(
+        "INSERT INTO anomalies (device_id, metric, source, severity, started_at, detected_at) "
+        "SELECT id, 'cpu_pct', 'ground_truth', 'critical', $1, $1 FROM devices",
+        T0 - timedelta(minutes=5),
+    )
+    assert await _recover(worker) == 0
+    assert await _recover(worker) == 0
+    assert await connection.fetchval("SELECT count(*) FROM alerts") == 0
+    # A lost reopening folds into the alert that just resolved, without a new notice.
+    first = await _anomaly(detector, T0 - timedelta(minutes=5))
+    await worker.handle([_delivery(first)])
+    assert await _drain(worker) == ["sent"]
+    await _close(alerts, detector, first, T0 - timedelta(minutes=3))
+    await _anomaly(detector, T0 - timedelta(minutes=1))
+    assert await _recover(worker) == 1
+    assert worker.queue.empty()
+    row = await _one(connection, "SELECT status, occurrences FROM alerts")
+    assert (row["status"], row["occurrences"]) == ("firing", 2)
+    assert await _notices(connection) == [
+        ("fired", "email", "sent"),
+        ("resolved", "email", "cancelled"),
+    ]
+
+
+async def test_recovery_keeps_the_traffic_of_a_down_link_under_its_alert(
+    alerts: AlertStore, detector: DetectorStore, connection: asyncpg.Connection
+) -> None:
+    """The bus refused the whole poll: the link was stored first and is recovered first."""
+    clock = Clock(T0)
+    bus = BrokenBus()
+    source = _detector_worker(detector, bus, clock)
+    await _transition(source, "open", T0, opened_at=T0)
+    out = SeriesKey("r1", "Gi0/1", "if_out_bps")
+    await _transition(source, "open", T0, opened_at=T0, key=out)
+    clock.now = T0 + timedelta(seconds=GRACE + 1)
+    worker = _worker(alerts, clock, email=FakeChannel("email"))
+    assert await _recover(worker) == 2
+    assert await _drain(worker) == ["sent"]
+    row = await _one(connection, "SELECT metric, occurrences FROM alerts")
+    assert (row["metric"], row["occurrences"]) == ("if_oper_up", 2)
+    # The detector's "closed" event is lost as well: the older half of the sweep resolves it.
+    await _transition(source, "close", T0 + timedelta(minutes=2), opened_at=T0)
+    assert bus.messages(Topic.ANOMALIES) == []
+    outcomes = await alerts.sweep(now=T0 + timedelta(minutes=5), grace_s=120, resolve_hold_s=HOLD)
+    assert [o.action for o in outcomes] == ["resolved"]
+
+
+async def test_event_and_sweep_at_the_same_time_raise_one_alert(
+    alerts: AlertStore, detector: DetectorStore, connection: asyncpg.Connection
+) -> None:
+    clock = Clock(T0)
+    worker = _worker(alerts, clock, email=FakeChannel("email"))
+    events = []
+    for metric in ("if_in_bps", "if_out_bps", "if_in_errors_ps", "cpu_pct", "mem_used_pct"):
+        key = SeriesKey("r1", "Gi0/1" if metric.startswith("if_") else None, metric)
+        await _anomaly(detector, T0 - timedelta(minutes=2), key=key)  # its event was lost
+        events.append(await _anomaly(detector, T0 - timedelta(minutes=1), key=key))  # arrives now
+    deliveries = [_delivery(event, n) for n, event in enumerate(events, 1)]
+    await asyncio.gather(_recover(worker), worker.handle(deliveries))
+    rows = await connection.fetch("SELECT occurrences FROM alerts")
+    assert [r["occurrences"] for r in rows] == [2] * len(events)
+    assert await _drain(worker) == ["sent"] * len(events)
+
+
+@pytest.mark.usefixtures("alerts")  # the device and its series
+async def test_run_alerts_an_anomaly_whose_event_was_never_published(
+    database_url: str,
+    detector: DetectorStore,
+    connection: asyncpg.Connection,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The detector stores the anomaly, the bus refuses its event: the alert still goes out,
+    once, even if the event turns up afterwards."""
+    bus = BrokenBus()
+    telegram, email = FakeChannel("telegram"), FakeChannel("email")
+    monkeypatch.setattr(alerter_module, "create_bus", lambda _url: bus)
+    monkeypatch.setattr(
+        alerter_module, "build_notifiers", lambda _settings: {"telegram": telegram, "email": email}
+    )
+    settings = AlerterSettings(
+        database_url=SecretStr(database_url),
+        db_connect_timeout_s=10,
+        db_pool_size=2,
+        bus_url="memory://",
+        rules_path=RULES_FILE,
+        due_poll_s=0.05,
+        sweep_interval_s=0.05,
+        recover_grace_s=0,
+    )
+    clock = Clock(datetime.now(UTC))
+    await _transition(
+        _detector_worker(detector, bus, clock), "open", clock.now, opened_at=clock.now
+    )
+    assert bus.messages(Topic.ANOMALIES) == []
+    stored = await _one(connection, "SELECT * FROM anomalies")
+    assert stored["ended_at"] is None
+
+    stop = asyncio.Event()
+    task = asyncio.create_task(alerter_module.run(settings, stop))
+    try:
+        for _ in range(100):
+            if telegram.sent and email.sent:
+                break
+            await asyncio.sleep(0.05)
+        assert len(telegram.sent) == len(email.sent) == 1, "the anomaly never raised an alert"
+        assert telegram.sent[0][0].subject.startswith("[NetSight] 🔴 CRÍTICA · Enlace Gi0/1 caído")
+        bus.down = False
+        event = AnomalyEvent(
+            event="opened", anomaly_id=stored["id"], device="r1", interface="Gi0/1",
+            metric="if_oper_up", kind="link_state", severity="critical", score=6.0, value=0.0,
+            expected=1.0, started_at=clock.now, detected_at=clock.now,
+            sample_ingested_at=clock.now, summary=stored["summary"],
+        )  # fmt: skip
+        await bus.publish(Topic.ANOMALIES, encode(event))
+        for _ in range(100):
+            if await bus.group_lag(Topic.ANOMALIES, alerter_module.GROUP) == 0:
+                break
+            await asyncio.sleep(0.05)
+        await asyncio.sleep(0.2)
+    finally:
+        stop.set()
+        await asyncio.wait_for(task, timeout=10)
+    assert len(telegram.sent) == len(email.sent) == 1
+    row = await _one(connection, "SELECT count(*) AS alerts, max(occurrences) AS n FROM alerts")
+    assert (row["alerts"], row["n"]) == (1, 1)

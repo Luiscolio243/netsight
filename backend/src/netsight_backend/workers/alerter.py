@@ -4,7 +4,9 @@ Consumes ``anomalies.v1`` in its own group. Each event changes alert state in on
 transaction that also writes the notices it owes (the outbox); after commit the notices
 are claimed and handed to delivery workers, which render the text and chart, send, and
 record the result. A loop picks up retries, held "resolved" notices and anything a
-crash left behind; another closes alerts whose anomaly ended without a "closed" event.
+crash left behind. Another, the sweep, makes up for lost events from the ``anomalies``
+table: it alerts recent anomalies whose "opened" event never came and closes alerts whose
+anomaly ended without a "closed" event.
 
 Delivery is at least once: a notice is recorded as sent only after the channel accepted
 it, so a crash between the two can repeat it (the email Message-ID stays the same).
@@ -64,6 +66,10 @@ NOTICES = Counter(
     "netsight_alert_notices_total", "Notice delivery attempts", ["channel", "kind", "result"]
 )
 TRANSITIONS = Counter("netsight_alert_transitions_total", "Alert state changes", ["action"])
+RECOVERED = Counter(
+    "netsight_alert_recovered_anomalies_total",
+    "Anomalies whose event was lost, picked up from the database",
+)
 QUEUED = Gauge("netsight_alert_delivery_queue", "Notices waiting for a delivery worker")
 
 
@@ -96,6 +102,7 @@ class Alerter:
         self._retry_base_s = retry_base_s
         self._retry_max_s = retry_max_s
         self._clock = clock
+        self._applying = asyncio.Lock()
         self.queue: asyncio.Queue[int] = asyncio.Queue()
 
     # -- events ---------------------------------------------------------------------------
@@ -109,22 +116,54 @@ class Alerter:
             except ValidationError as exc:
                 rejected.append(Rejected(delivery, f"invalid AnomalyEvent: {exc}"))
                 continue
-            outcome = await self.apply(event)
-            TRANSITIONS.labels(outcome.action).inc()
-            if outcome.action != "no_alert" or event.event == "opened":
-                log.info(
-                    "alert_" + outcome.action,
-                    anomaly_id=event.anomaly_id,
-                    alert_id=outcome.alert_id,
-                    series=f"{event.device}/{event.interface or '-'}/{event.metric}",
-                    severity=event.severity,
-                    notices=len(outcome.immediate),
-                    late=outcome.late,
-                )
-            await self.enqueue(await self._store.claim_new(outcome.immediate, now=self._clock()))
+            await self._follow_up(event, await self.apply(event))
         return rejected
 
+    async def recover_missed(self, *, grace_s: float, max_age_s: float) -> int:
+        """Alert anomalies that are in the database but whose "opened" event never came:
+        the bus refused it, or it was dead-lettered while the database was down. They go
+        through the same rules, deduplication and cooldown as an event, and one that has
+        already ended is recorded without telling anyone. Returns how many it picked up."""
+        now = self._clock()
+        events = await self._store.missed(
+            since=now - timedelta(seconds=max_age_s), until=now - timedelta(seconds=grace_s)
+        )
+        recovered = 0
+        for event in events:
+            outcome = await self.apply(event)
+            if outcome.action in {"no_alert", "duplicate"}:
+                continue  # dropped by a rule (seen again on every sweep), or it just arrived
+            recovered += 1
+            RECOVERED.inc()
+            await self._follow_up(event, outcome, recovered=True)
+        return recovered
+
+    async def _follow_up(
+        self, event: AnomalyEvent, outcome: Outcome, *, recovered: bool = False
+    ) -> None:
+        """Count and log a state change, and hand its notices to the delivery workers."""
+        TRANSITIONS.labels(outcome.action).inc()
+        if outcome.action != "no_alert" or event.event == "opened":
+            log.info(
+                "alert_" + outcome.action,
+                anomaly_id=event.anomaly_id,
+                alert_id=outcome.alert_id,
+                series=f"{event.device}/{event.interface or '-'}/{event.metric}",
+                severity=event.severity,
+                notices=len(outcome.immediate),
+                late=outcome.late,
+                recovered=recovered,
+            )
+        await self.enqueue(await self._store.claim_new(outcome.immediate, now=self._clock()))
+
     async def apply(self, event: AnomalyEvent) -> Outcome:
+        # The consumer and the sweep both get here. Two anomalies of one series at the same
+        # time would both find no alert and fire one each: the unique index stops the
+        # second, but only by failing its batch, which then waits for its redelivery.
+        async with self._applying:
+            return await self._apply(event)
+
+    async def _apply(self, event: AnomalyEvent) -> Outcome:
         defaults = self._rules.defaults
         if event.event == "closed":
             return await self._store.apply_closed(
@@ -249,8 +288,20 @@ class Alerter:
             except Exception:
                 log.exception("claim_due_failed")
 
-    async def sweep_loop(self, stop: asyncio.Event, *, interval_s: float, grace_s: float) -> None:
+    async def sweep_loop(
+        self,
+        stop: asyncio.Event,
+        *,
+        interval_s: float,
+        grace_s: float,
+        recover_grace_s: float,
+        recover_max_age_s: float,
+    ) -> None:
         while not await _wait(stop, interval_s):
+            try:
+                await self.recover_missed(grace_s=recover_grace_s, max_age_s=recover_max_age_s)
+            except Exception:
+                log.exception("recover_missed_failed")
             try:
                 outcomes = await self._store.sweep(
                     now=self._clock(),
@@ -338,7 +389,11 @@ async def run(settings: AlerterSettings, stop: asyncio.Event) -> None:
             tasks.create_task(alerter.due_loop(stop, poll_s=settings.due_poll_s))
             tasks.create_task(
                 alerter.sweep_loop(
-                    stop, interval_s=settings.sweep_interval_s, grace_s=settings.sweep_grace_s
+                    stop,
+                    interval_s=settings.sweep_interval_s,
+                    grace_s=settings.sweep_grace_s,
+                    recover_grace_s=settings.recover_grace_s,
+                    recover_max_age_s=settings.recover_max_age_s,
                 )
             )
             for _ in range(settings.delivery_workers):

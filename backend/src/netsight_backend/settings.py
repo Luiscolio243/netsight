@@ -133,6 +133,12 @@ class AlerterSettings(DatabaseSettings):
     sweep_grace_s: float = Field(default=120.0, ge=0)
     """An anomaly that ended this long ago with its alert still open is closed by the
     sweep (its "closed" event never arrived, e.g. after a detector restart)."""
+    recover_grace_s: float = Field(default=15.0, ge=0)
+    """An anomaly detected this long ago that no alert includes is picked up by the sweep
+    (its "opened" event was lost). Until then its event may still be on the way."""
+    recover_max_age_s: float = Field(default=3600.0, ge=0)
+    """Anomalies detected longer ago than this are not picked up, so that starting after a
+    long stop does not send a burst of old news. 0 turns the pick-up off."""
 
     telegram_bot_token: OptionalSecret = None
     telegram_chat_id: OptionalStr = None

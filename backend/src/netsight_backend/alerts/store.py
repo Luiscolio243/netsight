@@ -101,6 +101,17 @@ WHERE aa.open AND an.ended_at < $1
 ORDER BY an.ended_at
 LIMIT $2
 """
+_MISSED = """
+SELECT an.id, d.name AS device, i.name AS interface, an.metric, an.kind, an.severity, an.score,
+       (an.details->>'value')::float8 AS value, (an.details->>'expected')::float8 AS expected,
+       an.started_at, an.detected_at, an.summary
+FROM anomalies an
+JOIN devices d ON d.id = an.device_id
+LEFT JOIN interfaces i ON i.id = an.interface_id
+WHERE an.source = 'detector' AND an.detected_at >= $1 AND an.detected_at < $2
+  AND NOT EXISTS (SELECT 1 FROM alert_anomalies aa WHERE aa.anomaly_id = an.id)
+ORDER BY an.id
+"""
 _CLAIM_NEW = """
 UPDATE notifications SET attempts = attempts + 1, next_attempt_at = $2
 WHERE id = ANY($1::bigint[]) AND status = 'pending' AND attempts = 0
@@ -488,6 +499,35 @@ class AlertStore:
                     )
                 )
         return outcomes
+
+    async def missed(self, *, since: datetime, until: datetime) -> list[AnomalyEvent]:
+        """The "opened" events of anomalies the detector stored between ``since`` and
+        ``until`` that belong to no alert, oldest first (the order it publishes in).
+
+        Either the event was lost or a rule dropped the anomaly: nothing in the database
+        tells the two apart, so the caller applies the rules again."""
+        async with self._pool.acquire() as connection:
+            rows = await connection.fetch(_MISSED, since, until)
+        return [
+            AnomalyEvent(
+                event="opened",
+                anomaly_id=r["id"],
+                device=r["device"],
+                interface=r["interface"],
+                metric=r["metric"],
+                kind=r["kind"],
+                severity=r["severity"],
+                score=r["score"],
+                value=r["value"],
+                expected=r["expected"],
+                started_at=r["started_at"],
+                detected_at=r["detected_at"],
+                # Not stored; detection follows it within milliseconds.
+                sample_ingested_at=r["detected_at"],
+                summary=r["summary"],
+            )
+            for r in rows
+        ]
 
     # -- delivery bookkeeping -------------------------------------------------------------
     async def claim_new(self, ids: list[int], *, now: datetime) -> list[int]:

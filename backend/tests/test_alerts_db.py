@@ -267,6 +267,67 @@ async def test_opened_after_its_anomaly_ended_is_recorded_silently(
     assert late.action == "no_alert"
 
 
+async def test_an_alert_nobody_heard_of_does_not_silence_the_next(
+    alerts: AlertStore, detector: DetectorStore, connection: asyncpg.Connection
+) -> None:
+    first = await _anomaly(detector, T0)
+    await detector.close_anomaly(
+        first.anomaly_id, ended_at=T0 + timedelta(minutes=1), score=6.0, severity="warning",
+        details={},
+    )  # fmt: skip
+    assert (await _open(alerts, first, now=T0 + timedelta(minutes=5))).late
+    # Same series, within the cooldown, still going on: the first the operator hears of it.
+    second = await _anomaly(detector, T0 + timedelta(minutes=4))
+    outcome = await _open(alerts, second, now=T0 + timedelta(minutes=5))
+    assert outcome.action == "fired"
+    assert await _notices(connection) == [("fired", "email", "pending")]
+    # From here on the cooldown works as usual.
+    await _close(alerts, detector, second, T0 + timedelta(minutes=6))
+    third = await _anomaly(detector, T0 + timedelta(minutes=7))
+    again = await _open(alerts, third, now=T0 + timedelta(minutes=7))
+    assert (again.action, again.alert_id) == ("reopened", outcome.alert_id)
+    assert again.immediate == []
+
+
+async def test_without_channels_the_cooldown_still_groups(
+    alerts: AlertStore, detector: DetectorStore, connection: asyncpg.Connection
+) -> None:
+    off = Rule(name="advertencias", channels=())  # its channels are not configured
+    first = await _anomaly(detector, T0)
+    await _open(alerts, first, off, now=T0)
+    await _close(alerts, detector, first, T0 + timedelta(minutes=1))
+    second = await _anomaly(detector, T0 + timedelta(minutes=2))
+    again = await _open(alerts, second, off, now=T0 + timedelta(minutes=2))
+    assert again.action == "reopened"
+    assert await connection.fetchval("SELECT count(*) FROM alerts") == 1
+
+
+async def test_late_anomaly_does_not_repeat_the_resolved_notice(
+    alerts: AlertStore, detector: DetectorStore, connection: asyncpg.Connection
+) -> None:
+    first = await _anomaly(detector, T0)
+    fired = await _open(alerts, first, now=T0)
+    for notice in await alerts.claim_new(fired.immediate, now=T0):
+        await alerts.mark_sent(notice, at=T0)
+    await _close(alerts, detector, first, T0 + timedelta(minutes=2))
+    for notice in await alerts.claim_due(now=T0 + timedelta(minutes=8)):
+        await alerts.mark_sent(notice, at=T0 + timedelta(minutes=8))
+    told = [("fired", "email", "sent"), ("resolved", "email", "sent")]
+    assert await _notices(connection) == told
+    # Came and went within the cooldown, and we only hear of it afterwards.
+    blip = await _anomaly(detector, T0 + timedelta(minutes=10))
+    await detector.close_anomaly(
+        blip.anomaly_id, ended_at=T0 + timedelta(minutes=11), score=6.0, severity="warning",
+        details={},
+    )  # fmt: skip
+    late = await _open(alerts, blip, now=T0 + timedelta(minutes=12))
+    assert late.late
+    assert late.scheduled == []
+    assert await _notices(connection) == told
+    row = await _one(connection, "SELECT status, occurrences FROM alerts")
+    assert (row["status"], row["occurrences"]) == ("resolved", 2)
+
+
 LINK = SeriesKey("r1", "Gi0/1", "if_oper_up")
 
 

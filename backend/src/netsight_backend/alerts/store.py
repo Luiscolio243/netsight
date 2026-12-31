@@ -65,6 +65,11 @@ WHERE alert_id = $1 AND kind = 'resolved' AND status = 'pending'
 _LAST_SENT = """
 SELECT kind FROM notifications WHERE alert_id = $1 AND status = 'sent' ORDER BY id DESC LIMIT 1
 """
+_LAST_OWED = """
+SELECT kind FROM notifications
+WHERE alert_id = $1 AND status IN ('pending', 'sent') ORDER BY id DESC LIMIT 1
+"""
+_HAS_NOTICES = "SELECT EXISTS (SELECT 1 FROM notifications WHERE alert_id = $1)"
 _ESCALATE = """
 UPDATE alerts SET severity = $2, rule = $3, anomaly_id = $4, kind = $5, title = $6, message = $7
 WHERE id = $1
@@ -308,6 +313,16 @@ class AlertStore:
             # something that ended while we were not looking.
             late = anomaly["ended_at"] is not None
             row = await connection.fetchrow(_FIND, key, now - timedelta(seconds=cooldown_s))
+            if (
+                row is not None
+                and row["status"] == "resolved"
+                and rule.channels
+                and not late
+                and not await connection.fetchval(_HAS_NOTICES, row["id"])
+            ):
+                # That alert was only recorded, after the fact. The cooldown spares the
+                # operator repeated notices; it must not swallow the first one.
+                row = None
             if row is None:
                 outcome = await self._fire(
                     connection, event, rule, anomaly, key, now, notify=not late
@@ -417,6 +432,9 @@ class AlertStore:
         if alert["status"] != "firing" or await connection.fetchval(_STILL_OPEN, alert_id):
             return Outcome("still_open", alert_id)
         await connection.execute(_RESOLVE, alert_id, ended_at, now)
+        if await connection.fetchval(_LAST_OWED, alert_id) == "resolved":
+            # The operator already knows it as resolved and never heard that it came back.
+            return Outcome("resolved", alert_id)
         rows = await connection.fetch(
             _INSERT_NOTICES,
             alert_id,

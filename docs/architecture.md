@@ -80,7 +80,8 @@ writer y el detector son grupos de consumidores independientes sobre el mismo st
 así que un writer atrasado nunca retrasa una alerta, y el presupuesto de latencia de
 alerta (< 5 s en p95) solo cubre bus → detector → alerter → notificador. El alerter sí
 escribe unas cuantas filas por alerta (su estado y sus avisos, ADR-0014): con la base
-caída los avisos se retrasan, pero no se pierden.
+caída los avisos se retrasan, y la alerta se pierde si la base tarda más de 1 hora en
+volver. Hasta ese límite, el alerter recoge de la base las anomalías cuyo evento se perdió.
 
 ## 3. Componentes
 
@@ -90,7 +91,7 @@ caída los avisos se retrasan, pero no se pierden.
 | `netsight-simulator` | `collectors/` | Docker (solo desarrollo y demo) | Dispositivos virtuales con patrón de tráfico diario, ruido y fallas inyectables. Habla protocolos reales (ver §6). Escribe un registro de fallas (verdad de campo) que se usa para medir el retraso de detección. |
 | `ingest-writer` | `backend/` | Docker | Consume `metrics.v1` / `inventory.v1` / `syslog.v1` y escribe en TimescaleDB con `INSERT ... SELECT unnest(...) ON CONFLICT DO NOTHING` por conjuntos (asyncpg). Idempotente por `(series_id, ts)`. |
 | `detector` | `backend/` (usa `ml/`) | Docker (nunca en la Pi) | Mantiene un búfer circular por serie, calcula las **mismas** features que el entrenamiento fuera de línea (importadas de `netsight_ml`), puntúa, aplica histéresis para abrir, actualizar y cerrar anomalías y publica en `anomalies.v1`. Mide la latencia de inferencia. |
-| `alerter` | `backend/` | Docker | Consume `anomalies.v1`. Reglas en YAML (severidad, tipo, métrica, dispositivo → canales), una alerta por serie con cooldown y espera antes del "resuelta", avisos guardados en la base y entregados con reintentos (ADR-0014). Mensaje en español con gráfica PNG y líneas de syslog cercanas, por Telegram (`sendPhoto`) y SMTP. Mide la latencia de alerta. |
+| `alerter` | `backend/` | Docker | Consume `anomalies.v1`. Reglas en YAML (severidad, tipo, métrica, dispositivo → canales), una alerta por serie con cooldown y espera antes del "resuelta", avisos guardados en la base y entregados con reintentos, y un barrido que recoge de la base las anomalías cuyo evento se perdió (ADR-0014). Mensaje en español con gráfica PNG y líneas de syslog cercanas, por Telegram (`sendPhoto`) y SMTP. Mide la latencia de alerta. |
 | `api` | `backend/` | Docker | FastAPI: autenticación JWT, REST (paginación y filtros), feed en vivo por WebSocket (lee los streams sin grupo de consumidores para que cada réplica de la API vea todos los mensajes). |
 | `frontend` | `frontend/` | nginx (estático) | React + TS + Vite, TanStack Query, ECharts. Login, vista general de dispositivos, detalle con gráficas y línea de tiempo de anomalías. |
 | Observabilidad | `deploy/` | Docker | Prometheus raspa todos los servicios; dashboards de Grafana aprovisionados para throughput del pipeline, retraso de los consumidores y latencias de escritura, inferencia y alerta. Logs en JSON (structlog). |

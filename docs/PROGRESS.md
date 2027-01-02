@@ -434,3 +434,40 @@ Números:
   (sondeo de 15 s y confirmación en dos de tres sondeos: p50 23.5 s).
 - Pruebas: 352 de Python (backend 96 %, ml 97 %, total 94 %), 88 del frontend (97.7 % de
   sentencias) y 11 de integración con compose.
+
+### 2026-12-30 — Corrección: anomalías guardadas que nunca avisaban
+
+Problema: el detector guarda la anomalía y después publica su evento. Si Redis rechazaba la
+escritura, el evento se perdía y el alerter nunca se enteraba. Reproducido con una prueba:
+la anomalía queda en la base y no sale ningún aviso. Hay otra vía, también con su prueba: con
+la base caída unos 3 minutos, el evento agota sus intentos y pasa a mensajes muertos. La
+Fase 4 documentaba que en ese caso las alertas no se perdían; era falso.
+
+Qué se hizo (rama `fix/anomalias-sin-alerta`, sobre la Fase 4; enmienda al ADR-0014):
+
+- El barrido del alerter (cada 30 s) recoge de la base las anomalías del detector que no
+  están en ninguna alerta y las pasa por las reglas, la deduplicación y el cooldown de
+  siempre. Espera 15 s para dejar llegar al evento; si llega después, se ignora por
+  repetido.
+- **Anomalías viejas (decisión del dueño):** solo se recogen las detectadas en la última
+  hora. Las que siguen abiertas avisan; las que ya terminaron quedan como alerta resuelta,
+  sin aviso.
+- Dos errores que ya existían al ponerse al día y que el barrido habría hecho más
+  frecuentes: una alerta registrada sin aviso silenciaba la siguiente falla de la serie
+  durante el cooldown, y una anomalía que llegaba ya terminada repetía el "resuelta".
+- Contador nuevo `netsight_alert_recovered_anomalies_total`: si crece, se pierden eventos.
+
+Números y comprobación:
+
+- Con el proceso `netsight-alerter`, un Redis real sin memoria y Mailpit (contenedores
+  desechables): 6 anomalías guardadas, 0 eventos en Redis y 6 correos, entre **18.3 y
+  42.3 s** después de la detección. Lo esperado es de 15 a 45 s más el envío.
+- La consulta del barrido tarda 118 ms con 200,000 anomalías en la tabla.
+- 10 pruebas nuevas (362 de Python en total).
+
+Pendiente:
+
+- No se probó en un stack de compose local (el del dueño no se tocó). La integración con
+  compose del CI pasa, pero no inyecta la pérdida de un evento.
+- `test_agent_polls_the_live_simulator` espera tiempos fijos (unos 3 s) y falla con el
+  equipo muy cargado; pasa sola. Se suma a las pruebas intermitentes de la Fase 4.

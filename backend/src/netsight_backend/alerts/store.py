@@ -65,6 +65,11 @@ WHERE alert_id = $1 AND kind = 'resolved' AND status = 'pending'
 _LAST_SENT = """
 SELECT kind FROM notifications WHERE alert_id = $1 AND status = 'sent' ORDER BY id DESC LIMIT 1
 """
+_LAST_OWED = """
+SELECT kind FROM notifications
+WHERE alert_id = $1 AND status IN ('pending', 'sent') ORDER BY id DESC LIMIT 1
+"""
+_HAS_NOTICES = "SELECT EXISTS (SELECT 1 FROM notifications WHERE alert_id = $1)"
 _ESCALATE = """
 UPDATE alerts SET severity = $2, rule = $3, anomaly_id = $4, kind = $5, title = $6, message = $7
 WHERE id = $1
@@ -95,6 +100,17 @@ FROM alert_anomalies aa JOIN anomalies an ON an.id = aa.anomaly_id
 WHERE aa.open AND an.ended_at < $1
 ORDER BY an.ended_at
 LIMIT $2
+"""
+_MISSED = """
+SELECT an.id, d.name AS device, i.name AS interface, an.metric, an.kind, an.severity, an.score,
+       (an.details->>'value')::float8 AS value, (an.details->>'expected')::float8 AS expected,
+       an.started_at, an.detected_at, an.summary
+FROM anomalies an
+JOIN devices d ON d.id = an.device_id
+LEFT JOIN interfaces i ON i.id = an.interface_id
+WHERE an.source = 'detector' AND an.detected_at >= $1 AND an.detected_at < $2
+  AND NOT EXISTS (SELECT 1 FROM alert_anomalies aa WHERE aa.anomaly_id = an.id)
+ORDER BY an.id
 """
 _CLAIM_NEW = """
 UPDATE notifications SET attempts = attempts + 1, next_attempt_at = $2
@@ -308,6 +324,16 @@ class AlertStore:
             # something that ended while we were not looking.
             late = anomaly["ended_at"] is not None
             row = await connection.fetchrow(_FIND, key, now - timedelta(seconds=cooldown_s))
+            if (
+                row is not None
+                and row["status"] == "resolved"
+                and rule.channels
+                and not late
+                and not await connection.fetchval(_HAS_NOTICES, row["id"])
+            ):
+                # That alert was only recorded, after the fact. The cooldown spares the
+                # operator repeated notices; it must not swallow the first one.
+                row = None
             if row is None:
                 outcome = await self._fire(
                     connection, event, rule, anomaly, key, now, notify=not late
@@ -417,6 +443,9 @@ class AlertStore:
         if alert["status"] != "firing" or await connection.fetchval(_STILL_OPEN, alert_id):
             return Outcome("still_open", alert_id)
         await connection.execute(_RESOLVE, alert_id, ended_at, now)
+        if await connection.fetchval(_LAST_OWED, alert_id) == "resolved":
+            # The operator already knows it as resolved and never heard that it came back.
+            return Outcome("resolved", alert_id)
         rows = await connection.fetch(
             _INSERT_NOTICES,
             alert_id,
@@ -470,6 +499,35 @@ class AlertStore:
                     )
                 )
         return outcomes
+
+    async def missed(self, *, since: datetime, until: datetime) -> list[AnomalyEvent]:
+        """The "opened" events of anomalies the detector stored between ``since`` and
+        ``until`` that belong to no alert, oldest first (the order it publishes in).
+
+        Either the event was lost or a rule dropped the anomaly: nothing in the database
+        tells the two apart, so the caller applies the rules again."""
+        async with self._pool.acquire() as connection:
+            rows = await connection.fetch(_MISSED, since, until)
+        return [
+            AnomalyEvent(
+                event="opened",
+                anomaly_id=r["id"],
+                device=r["device"],
+                interface=r["interface"],
+                metric=r["metric"],
+                kind=r["kind"],
+                severity=r["severity"],
+                score=r["score"],
+                value=r["value"],
+                expected=r["expected"],
+                started_at=r["started_at"],
+                detected_at=r["detected_at"],
+                # Not stored; detection follows it within milliseconds.
+                sample_ingested_at=r["detected_at"],
+                summary=r["summary"],
+            )
+            for r in rows
+        ]
 
     # -- delivery bookkeeping -------------------------------------------------------------
     async def claim_new(self, ids: list[int], *, now: datetime) -> list[int]:

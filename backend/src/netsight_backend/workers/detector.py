@@ -218,7 +218,8 @@ class Detector:
             else:
                 await self._closed(tr, delivery)
         except (OSError, asyncpg.PostgresError, BusError) as exc:
-            # Scoring has moved on; a lost write must not stall detection (ADR-0013).
+            # Scoring has moved on; a lost write must not stall detection (ADR-0013). If only
+            # the event was lost, the alerter finds the anomaly in the database (ADR-0014).
             WRITE_ERRORS.inc()
             log.warning("anomaly_write_failed", series=tr.key.label(), error=str(exc))
 

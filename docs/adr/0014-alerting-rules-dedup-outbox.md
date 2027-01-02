@@ -1,7 +1,7 @@
 # ADR-0014: Alertas: reglas en YAML, una alerta por serie con cooldown y avisos en la base
 
 - **Estado:** Aceptado
-- **Fecha:** 2026-12-24
+- **Fecha:** 2026-12-24 (enmienda del 2026-12-30: anomalías cuyo evento se perdió)
 
 ## Contexto
 
@@ -75,7 +75,8 @@ muestra entra al pipeline hasta que el canal acepta el aviso). Hay cuatro restri
   anomalía ya terminó (el alerter se pone al día después de estar caído) queda como una
   alerta ya resuelta, sin avisos. Cada 30 s un barrido cierra las alertas cuya anomalía
   terminó hace más de 2 minutos sin que llegara su evento de cierre (el detector cierra
-  sin publicar las que encuentra abiertas al reiniciar).
+  sin publicar las que encuentra abiertas al reiniciar). El mismo barrido recoge las
+  anomalías recientes cuyo evento de apertura se perdió (ver la enmienda).
 - **Mensaje y gráfica.** En español: severidad, título, dispositivo, interfaz y métrica,
   desde cuándo, valor contra lo normal a esa hora, qué tan rara es la muestra
   ("1 de cada N muestras normales", a partir del puntaje calibrado), número de ocurrencia,
@@ -103,9 +104,74 @@ muestra entra al pipeline hasta que el canal acepta el aviso). Hay cuatro restri
 - A diferencia de la detección (ADR-0008), **las alertas sí dependen de la base**: el
   estado de deduplicación y cooldown tiene que sobrevivir a un reinicio y ser visible.
   Cada transición cuesta unas escrituras de milisegundos. Con la base caída, el lote del
-  bus no se confirma y se reintenta; las alertas se retrasan, no se pierden.
+  bus no se confirma y se reintenta: el aviso se retrasa. Tras cinco intentos (unos 3
+  minutos) el evento pasa a mensajes muertos, que nadie vuelve a leer. Desde ahí la alerta
+  depende del barrido: sale si la base vuelve antes de 1 hora desde la detección; si no,
+  **se pierde** y la anomalía solo queda en el panel (ver la enmienda).
 - Si el tráfico se detecta un sondeo antes que el enlace, su alerta sale aparte. No pasó
   en ninguno de los 84 casos revisados en el stack local, pero el diseño no lo impide.
 - Solo se agrupa el tráfico de un enlace caído. Una caída de un equipo completo todavía
   genera varias alertas (SNMP, sondas, interfaces). Agrupar por causa raíz en general,
   silenciar alertas o definir ventanas de mantenimiento quedan fuera del MVP.
+
+## Enmienda del 2026-12-30: anomalías cuyo evento se perdió
+
+### Problema
+
+El alerter solo creaba alertas a partir de los eventos de `anomalies.v1`, y un evento se
+puede perder con la anomalía ya guardada en la base:
+
+- El detector guarda la anomalía y luego publica. Si Redis rechaza la escritura (lleno o
+  caído), cuenta el error y sigue; no reintenta (ADR-0013).
+- Con la base caída, el evento agota sus cinco intentos y pasa a mensajes muertos.
+
+En los dos casos la anomalía se veía en el panel, pero nadie recibía un aviso.
+
+### Decisión
+
+- **El barrido busca en la base lo que el bus no trajo.** Cada 30 s toma las anomalías del
+  detector que no están en ninguna alerta y las pasa por el mismo camino que un evento:
+  reglas, deduplicación, cooldown y agrupación con el enlace, en el orden en que se
+  guardaron. Las anomalías `ground_truth` no cuentan.
+- **Espera de 15 s** desde la detección, para dejar que llegue el evento. Si aun así llega
+  después, se reconoce como repetido, porque una anomalía solo puede estar en una alerta.
+- **Ventana de 1 hora** desde la detección (decisión del dueño, 2026-12-30). Es lo que
+  evita la ráfaga de avisos atrasados al arrancar:
+
+  | Anomalía sin alerta | Qué se hace |
+  |---|---|
+  | Detectada hace menos de 1 hora y sigue abierta | Se avisa |
+  | Detectada hace menos de 1 hora y ya terminó | Queda como alerta resuelta, sin aviso |
+  | Detectada hace más de 1 hora | Nada; sigue visible en el panel |
+
+  Esto también vale en el primer arranque: no avisa del historial, pero sí de lo que sigue
+  abierto y es reciente. Los dos tiempos se cambian con `NETSIGHT_RECOVER_GRACE_S` y
+  `NETSIGHT_RECOVER_MAX_AGE_S` (0 apaga la búsqueda).
+- **Una alerta que nadie recibió no silencia a la siguiente.** Una anomalía que llega ya
+  terminada se registra sin aviso. Si la misma serie volvía a fallar dentro del cooldown,
+  la falla nueva se agrupaba ahí y tampoco avisaba. Ahora dispara su propia alerta.
+- **No se repite el "resuelta".** Una anomalía que llega ya terminada a una alerta cuyo
+  "resuelta" ya salió se suma a ella sin mandar otro.
+
+### Alternativas descartadas
+
+- **Que el detector reintente los eventos pendientes:** se perderían al reiniciarlo, y no
+  cubre los eventos que el alerter manda a mensajes muertos.
+- **Guardar el evento en la base junto con la anomalía (outbox en el detector):** la tabla
+  `anomalies` ya tiene todo lo que lleva el evento; otra tabla no aporta nada.
+
+### Consecuencias
+
+- Una alerta recuperada sale entre 15 y 45 s después de la detección, no en menos de 5 s.
+  Entra en `netsight_alert_latency_seconds` como las demás, medida desde la hora de
+  detección porque la de entrada a Redis no se guarda. El contador
+  `netsight_alert_recovered_anomalies_total` dice cuántas hubo: si crece, se están
+  perdiendo eventos.
+- La base no distingue una anomalía descartada por una regla de una cuyo evento se perdió,
+  así que las reglas se vuelven a aplicar a las descartadas en cada barrido durante 1 hora.
+  Si se edita `rules.yaml` y se reinicia el alerter, una anomalía descartada y todavía
+  abierta puede avisar con las reglas nuevas.
+- Si se pierde solo el evento del enlace y llega el de su tráfico, el tráfico avisa por su
+  cuenta antes de que el barrido recupere el enlace.
+- Si la base está caída cuando se detecta la anomalía, no se guarda y no hay nada que
+  recuperar (ADR-0013).

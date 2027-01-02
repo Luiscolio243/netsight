@@ -49,6 +49,10 @@ cada serie y cómo se mantienen al día las líneas base.
   desde la base en un hilo aparte, mientras la puntuación sigue con las anteriores.
 - Las anomalías que una ejecución anterior dejó abiertas se cierran al arrancar
   (`details.closed_by = detector_restart`).
+- **Una escritura que falla no se reintenta**, para no frenar la puntuación: se cuenta en
+  `netsight_detector_write_errors_total`. La anomalía se guarda antes de publicar su
+  evento, así que si solo falla el bus, el alerter la encuentra en la base (enmienda del
+  2026-12-30 al ADR-0014). Si falla la base, esa anomalía se pierde.
 
 ## Consecuencias
 

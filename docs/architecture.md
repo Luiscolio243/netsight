@@ -80,8 +80,8 @@ writer y el detector son grupos de consumidores independientes sobre el mismo st
 así que un writer atrasado nunca retrasa una alerta, y el presupuesto de latencia de
 alerta (< 5 s en p95) solo cubre bus → detector → alerter → notificador. El alerter sí
 escribe unas cuantas filas por alerta (su estado y sus avisos, ADR-0014): con la base
-caída los avisos se retrasan. Si un evento de anomalía se pierde, el alerter encuentra la
-anomalía en la base durante la hora siguiente.
+caída los avisos se retrasan, y la alerta se pierde si la base tarda más de 1 hora en
+volver. Hasta ese límite, el alerter recoge de la base las anomalías cuyo evento se perdió.
 
 ## 3. Componentes
 

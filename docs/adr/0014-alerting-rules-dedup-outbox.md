@@ -104,9 +104,10 @@ muestra entra al pipeline hasta que el canal acepta el aviso). Hay cuatro restri
 - A diferencia de la detección (ADR-0008), **las alertas sí dependen de la base**: el
   estado de deduplicación y cooldown tiene que sobrevivir a un reinicio y ser visible.
   Cada transición cuesta unas escrituras de milisegundos. Con la base caída, el lote del
-  bus no se confirma y se reintenta. Tras cinco intentos (unos 3 minutos) el evento pasa
-  a mensajes muertos, y es el barrido quien alerta la anomalía cuando la base vuelve (ver
-  la enmienda).
+  bus no se confirma y se reintenta: el aviso se retrasa. Tras cinco intentos (unos 3
+  minutos) el evento pasa a mensajes muertos, que nadie vuelve a leer. Desde ahí la alerta
+  depende del barrido: sale si la base vuelve antes de 1 hora desde la detección; si no,
+  **se pierde** y la anomalía solo queda en el panel (ver la enmienda).
 - Si el tráfico se detecta un sondeo antes que el enlace, su alerta sale aparte. No pasó
   en ninguno de los 84 casos revisados en el stack local, pero el diseño no lo impide.
 - Solo se agrupa el tráfico de un enlace caído. Una caída de un equipo completo todavía

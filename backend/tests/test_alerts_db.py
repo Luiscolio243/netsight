@@ -27,12 +27,14 @@ from netsight_backend.workers.alerter import Alerter
 from netsight_backend.workers.detector import Detector
 from netsight_common.bus import InMemoryBus
 from netsight_common.bus.base import BusError, Delivery
+from netsight_common.bus.consumer import ConsumerOptions, StreamConsumer
 from netsight_common.schemas import (
     AnomalyEvent,
     MetricBatch,
     Sample,
     SyslogEvent,
     Topic,
+    dead_letter_topic,
     encode,
 )
 from netsight_ml.datasets import SeriesKey
@@ -785,6 +787,46 @@ async def test_lost_event_is_recovered_once_and_a_late_one_is_ignored(
     closed = event.model_copy(update={"event": "closed", "ended_at": clock.now})
     await worker.handle([_delivery(closed, 2)])
     assert await connection.fetchval("SELECT status FROM alerts") == "resolved"
+
+
+async def test_dead_lettered_event_is_recovered_when_the_database_returns(
+    alerts: AlertStore,
+    detector: DetectorStore,
+    connection: asyncpg.Connection,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    clock = Clock(T0)
+    worker = _worker(alerts, clock, email=FakeChannel("email"))
+    event = await _anomaly(detector, T0 - timedelta(seconds=20))  # detected at T0
+    bus = InMemoryBus()
+    await bus.publish(Topic.ANOMALIES, encode(event))
+
+    async def down(*_args: Any, **_kwargs: Any) -> Outcome:
+        raise ConnectionRefusedError("database down")
+
+    consumer = StreamConsumer(
+        bus, topic=Topic.ANOMALIES, group="alerter", consumer="a", handler=worker.handle,
+        options=ConsumerOptions(
+            block_ms=1, claim_idle_ms=0, claim_interval_s=0, retry_backoff_s=0.001,
+        ),
+    )  # fmt: skip
+    stop = asyncio.Event()
+    with monkeypatch.context() as patch:
+        patch.setattr(alerts, "apply_opened", down)
+        task = asyncio.create_task(consumer.run(stop))
+        for _ in range(500):
+            if bus.messages(dead_letter_topic(Topic.ANOMALIES)):
+                break
+            await asyncio.sleep(0.01)
+        stop.set()
+        await asyncio.wait_for(task, timeout=5)
+    # Given up on: the event is not coming back, and nothing reads the dead letters.
+    assert len(bus.messages(dead_letter_topic(Topic.ANOMALIES))) == 1
+    assert bus.pending_count(Topic.ANOMALIES, "alerter") == 0
+    assert await connection.fetchval("SELECT count(*) FROM alerts") == 0
+    clock.now = T0 + timedelta(minutes=59)
+    assert await _recover(worker) == 1
+    assert await _drain(worker) == ["sent"]
 
 
 async def test_starting_after_a_long_stop_does_not_send_old_news(
